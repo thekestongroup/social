@@ -8,6 +8,7 @@ import { RouterLink } from 'vue-router'
 import UploadVideo from '../components/UploadVideo.vue'
 import { api, type Post } from '../lib/api'
 import { avatarOf } from '../lib/session'
+import { displayName } from '../lib/nicknames'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -60,7 +61,7 @@ const length = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s
                 <Avatar :user="avatarOf(v.author)" size="sm" decorative />
                 <div class="flex min-w-0 flex-col">
                   <p class="line-clamp-2 font-bold group-hover:underline">{{ v.title }}</p>
-                  <p class="text-sm text-ink/65">{{ v.author.name }} · <RelativeTime :date="v.createdAt" /></p>
+                  <p class="text-sm text-ink/65">{{ displayName(v.author) }} · <RelativeTime :date="v.createdAt" /></p>
                 </div>
               </div>
             </RouterLink>

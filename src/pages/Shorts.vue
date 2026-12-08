@@ -7,6 +7,7 @@ import { RouterLink } from 'vue-router'
 import UploadVideo from '../components/UploadVideo.vue'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count } from '../lib/session'
+import { displayName } from '../lib/nicknames'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -82,7 +83,7 @@ async function posted(p: Post) {
             <div class="pointer-events-auto flex min-w-0 flex-1 flex-col gap-1">
               <RouterLink :to="`/directory/${s.author.id}`" class="flex items-center gap-2 font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">
                 <Avatar :user="avatarOf(s.author)" size="xs" decorative />
-                {{ s.author.name }}
+                {{ displayName(s.author) }}
               </RouterLink>
               <p v-if="s.body" class="line-clamp-3 text-sm">{{ s.body }}</p>
             </div>

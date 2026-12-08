@@ -29,6 +29,8 @@ export const router = createRouter({
         { path: 'servers/:id/:channel?', component: () => import('./pages/ServerPage.vue'), props: true, meta: { title: 'titles.server' } },
         { path: 'directory', component: () => import('./pages/Directory.vue'), meta: { title: 'titles.directory' } },
         { path: 'directory/:id', component: () => import('./pages/Profile.vue'), props: true, meta: { title: 'titles.profile' } },
+        { path: 'tags/:tag', component: () => import('./pages/Tag.vue'), props: true, meta: { title: 'titles.tag' } },
+        { path: 'settings', component: () => import('./pages/Settings.vue'), meta: { title: 'titles.settings' } },
         { path: ':rest(.*)*', component: () => import('./pages/NotFound.vue'), meta: { title: 'titles.notFound' } },
       ],
     },

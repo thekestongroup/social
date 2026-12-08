@@ -16,7 +16,10 @@
     "server": "Server",
     "directory": "Directory",
     "profile": "Profile",
-    "notFound": "Not found"
+    "notFound": "Not found",
+    "unread": "({n}) {title}",
+    "tag": "Hashtag",
+    "settings": "Settings"
   },
   "people": {
     "deleted": "Deleted account",
@@ -126,7 +129,10 @@
     "attachmentType": "You can attach pictures, voice messages, videos and GIFs.",
     "sameOrganisation": "You can only add people from {organisation}.",
     "fileTooBig": "Files can be up to {mb} MB.",
-    "tooManyFavourites": "You can have up to {max} favourite GIFs. Take the star off some first."
+    "tooManyFavourites": "You can have up to {max} favourite GIFs. Take the star off some first.",
+    "personalOnly": "Your organisation decides this.",
+    "nicknameTooLong": "Nicknames can be up to 64 characters.",
+    "noOne": "There's no one here."
   },
   "common": {
     "tryAgain": "Try again",
@@ -191,7 +197,6 @@
     "deleteDescription": "It's deleted for everyone, with its replies. This can't be undone."
   },
   "directory": {
-    "personal": "Find people on Keston Social by name, or by their email address.",
     "withOutside": "Everyone at {organisation}. Find people elsewhere by their email address.",
     "organisation": "Everyone at {organisation}.",
     "search": "Search people",
@@ -218,7 +223,15 @@
     "message": "Message",
     "theirPosts": "Their posts",
     "posts": "Posts",
-    "youHaventPosted": "You haven't posted anything here yet"
+    "youHaventPosted": "You haven't posted anything here yet",
+    "nickname": "Nickname",
+    "setNickname": "Set a nickname",
+    "changeNickname": "Change nickname",
+    "nicknameHelper": "Only you see it, in place of their name, in every Keston app.",
+    "nicknameFor": "Nickname for {name}",
+    "removeNickname": "Remove nickname",
+    "couldntNickname": "Couldn't save the nickname",
+    "theirName": "Their name: {name}"
   },
   "shorts": {
     "post": "Post a Short",
@@ -272,7 +285,8 @@
     "voice": "Voice message {time}",
     "addPictures": "Add pictures",
     "addVideo": "Add a video",
-    "send": "Send"
+    "send": "Send",
+    "mentionSuggestions": "People to mention"
   },
   "messages": {
     "couldntEdit": "Couldn't edit that",
@@ -316,5 +330,32 @@
     "deleteDescription": "Its channels and messages are deleted for everyone. This can't be undone.",
     "leaveTitle": "Leave {name}?",
     "leaveButton": "Leave"
+  },
+  "typing": {
+    "one": "{name} is typing…",
+    "two": "{a} and {b} are typing…",
+    "many": "Several people are typing…"
+  },
+  "tags": {
+    "description": "Posts with this hashtag.",
+    "none": "No posts with {tag} yet"
+  },
+  "settings": {
+    "privacy": "Privacy",
+    "saved": "Saved",
+    "couldntSave": "Couldn't save that",
+    "organisationDecides": "{organisation} decides who can mention you.",
+    "mentions": {
+      "label": "Who can mention you",
+      "helper": "Mentioning you (@ and your username) links to your profile. Friends are people who follow each other.",
+      "everyone": "Everyone",
+      "everyoneDescription": "Anyone on Keston Social.",
+      "friends_of_friends": "Friends of friends",
+      "friends_of_friendsDescription": "Your friends, and their friends.",
+      "friends": "Friends",
+      "friendsDescription": "Only people you follow who follow you back.",
+      "no_one": "No one",
+      "no_oneDescription": "No one can mention you."
+    }
   }
 }

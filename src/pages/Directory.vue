@@ -1,15 +1,18 @@
 <script setup lang="ts">
 // Directory: everyone in your organisation, and (if it allows) people elsewhere
-// by their email address.
+// by their email address. Organisations only: a personal account goes home.
 import { Search, Users } from '@lucide/vue'
 import { AsyncState, Avatar, Card, Input, PageHeader } from '@thekestongroup/ui'
 import { onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { api, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
+import { displayName } from '../lib/nicknames'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+const router = useRouter()
+if (me.value?.organisation.personal) void router.replace('/')
 
 const query = ref('')
 const people = ref<User[]>([])
@@ -31,14 +34,14 @@ watch(query, () => {
   clearTimeout(timer)
   timer = setTimeout(search, 250)
 })
-onMounted(search)
+onMounted(() => {
+  if (!me.value?.organisation.personal) void search()
+})
 
 const description = () =>
-  me.value?.organisation.personal
-    ? t('directory.personal')
-    : me.value?.can.outside
-      ? t('directory.withOutside', { organisation: me.value.organisation.name })
-      : t('directory.organisation', { organisation: me.value?.organisation.name ?? '' })
+  me.value?.can.outside
+    ? t('directory.withOutside', { organisation: me.value.organisation.name })
+    : t('directory.organisation', { organisation: me.value?.organisation.name ?? '' })
 </script>
 
 <template>
@@ -54,7 +57,7 @@ const description = () =>
             <RouterLink :to="`/directory/${u.id}`" class="flex items-center gap-3 p-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus">
               <Avatar :user="avatarOf(u)" size="md" decorative />
               <span class="flex min-w-0 flex-col">
-                <span class="truncate font-bold">{{ u.name }}</span>
+                <span class="truncate font-bold">{{ displayName(u) }}</span>
                 <span class="truncate text-sm text-ink/65">{{ u.organisationId === me?.organisation.id ? u.email : u.personal ? t('people.personal') : u.organisation }}</span>
               </span>
             </RouterLink>

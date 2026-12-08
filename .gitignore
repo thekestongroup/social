@@ -5,4 +5,6 @@ dist
 .DS_Store
 .vite
 .env
-media
+# Uploads when media is stored on disk (local development), not the code.
+/media/
+/api/media/

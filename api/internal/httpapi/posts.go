@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/thekestongroup/social/api/internal/text"
 	"io"
 	"log/slog"
 	"mime"
@@ -19,11 +21,22 @@ import (
 
 // ── Posts: the feed, videos and Shorts ──────────────────────────────────
 
-func (a *API) linkPosts(ps []store.Post) []store.Post {
+// linkPosts: links for the attachments, and who's mentioned.
+func (a *API) linkPosts(ctx context.Context, ps []store.Post) []store.Post {
+	var ids []string
 	for i := range ps {
 		ps[i].Attachments = a.withLinks(ps[i].Attachments)
+		ids = append(ids, ps[i].MentionIDs...)
+	}
+	people := a.people(ctx, ids)
+	for i := range ps {
+		ps[i].Mentions = pick(people, ps[i].MentionIDs)
 	}
 	return ps
+}
+
+func (a *API) linkPost(ctx context.Context, p *store.Post) *store.Post {
+	return &a.linkPosts(ctx, []store.Post{*p})[0]
 }
 
 // GET /api/posts?kind=post|video|short&following=1&author=<id>&before=<time>
@@ -37,13 +50,15 @@ func (a *API) posts(w http.ResponseWriter, r *http.Request, c *caller) {
 		invalid(w, "badRequest", "kind is post, video or short.")
 		return
 	}
+	// ?tag=keston: posts with #keston (replies too).
+	tag := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(q.Get("tag")), "#"))
 	list, err := a.st.Feed(r.Context(), c.viewer(), store.FeedQuery{Kind: kind, Following: q.Get("following") == "1",
-		Author: q.Get("author"), Before: before(r), Limit: limit(r, 20, 50)})
+		Author: q.Get("author"), Tag: tag, Before: before(r), Limit: limit(r, 20, 50)})
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.linkPosts(list))
+	writeJSON(w, http.StatusOK, a.linkPosts(r.Context(), list))
 }
 
 func (a *API) createPost(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -120,7 +135,8 @@ func (a *API) createPost(w http.ResponseWriter, r *http.Request, c *caller) {
 		public = parent.Public && c.user.Abilities.Public
 	}
 	id, err := a.st.CreatePost(r.Context(), store.NewPost{AuthorID: c.user.ID, OrganisationID: c.org.ID, Kind: in.Kind,
-		Title: title, Body: body, Attachments: att, Public: public, ReplyTo: in.ReplyTo})
+		Title: title, Body: body, Attachments: att, Public: public, ReplyTo: in.ReplyTo,
+		Mentions: a.mentions(r.Context(), c, title+"\n"+body), Tags: text.Tags(title + "\n" + body)})
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -130,8 +146,7 @@ func (a *API) createPost(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	p.Attachments = a.withLinks(p.Attachments)
-	writeJSON(w, http.StatusCreated, p)
+	writeJSON(w, http.StatusCreated, a.linkPost(r.Context(), p))
 }
 
 func (a *API) post(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -145,8 +160,7 @@ func (a *API) post(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	p.Attachments = a.withLinks(p.Attachments)
-	writeJSON(w, http.StatusOK, map[string]any{"post": p, "replies": a.linkPosts(replies)})
+	writeJSON(w, http.StatusOK, map[string]any{"post": a.linkPost(r.Context(), p), "replies": a.linkPosts(r.Context(), replies)})
 }
 
 func (a *API) deletePost(w http.ResponseWriter, r *http.Request, c *caller) {

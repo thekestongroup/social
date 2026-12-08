@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/thekestongroup/social/api/internal/text"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -82,11 +84,71 @@ func (a *API) withLinks(raw json.RawMessage) json.RawMessage {
 	return b
 }
 
-func (a *API) linkMessages(ms []store.Message) []store.Message {
+// linkMessages: links for the attachments, and who's mentioned.
+func (a *API) linkMessages(ctx context.Context, ms []store.Message) []store.Message {
+	var ids []string
 	for i := range ms {
 		ms[i].Attachments = a.withLinks(ms[i].Attachments)
+		ids = append(ids, ms[i].MentionIDs...)
+	}
+	people := a.people(ctx, ids)
+	for i := range ms {
+		ms[i].Mentions = pick(people, ms[i].MentionIDs)
 	}
 	return ms
+}
+
+func (a *API) linkMessage(ctx context.Context, m *store.Message) *store.Message {
+	return &a.linkMessages(ctx, []store.Message{*m})[0]
+}
+
+// people: these people, by ID (best effort: a mention is shown as plain text
+// without them).
+func (a *API) people(ctx context.Context, ids []string) map[string]store.User {
+	out := map[string]store.User{}
+	if len(ids) == 0 {
+		return out
+	}
+	list, err := a.st.UsersByIDs(ctx, ids)
+	if err != nil {
+		slog.WarnContext(ctx, "mentions", "error", err)
+	}
+	for _, u := range list {
+		u.Email = "" // not needed to show a mention
+		out[u.ID] = u
+	}
+	return out
+}
+
+func pick(people map[string]store.User, ids []string) []store.User {
+	out := []store.User{}
+	for _, id := range ids {
+		if u, ok := people[id]; ok {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// mentions: the people body @mentions whom the caller may mention (the rest
+// stay plain text). Best effort: if it can't tell, no one.
+func (a *API) mentions(ctx context.Context, c *caller, body string) []string {
+	handles := text.Mentions(body)
+	if len(handles) == 0 {
+		return nil
+	}
+	users, err := a.st.UsersByHandles(ctx, handles)
+	if err != nil {
+		slog.WarnContext(ctx, "mentions", "error", err)
+		return nil
+	}
+	var ids []string
+	for i := range users {
+		if ok, err := a.st.MayMention(ctx, c.user, &users[i]); err == nil && ok {
+			ids = append(ids, users[i].ID)
+		}
+	}
+	return ids
 }
 
 func truncate(s string, n int) string {
@@ -319,7 +381,7 @@ func (a *API) chatMessages(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.linkMessages(ms))
+	writeJSON(w, http.StatusOK, a.linkMessages(r.Context(), ms))
 }
 
 func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -331,7 +393,7 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	if !ok {
 		return
 	}
-	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att)
+	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att, a.mentions(r.Context(), c, body))
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -339,8 +401,7 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	if ids, err := a.st.ChatMemberIDs(r.Context(), id); err == nil {
 		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ChatID: id, MessageID: m.ID})
 	}
-	m.Attachments = a.withLinks(m.Attachments)
-	writeJSON(w, http.StatusCreated, m)
+	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), m))
 }
 
 func (a *API) readChat(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -706,7 +767,7 @@ func (a *API) channelMessages(w http.ResponseWriter, r *http.Request, c *caller)
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.linkMessages(ms))
+	writeJSON(w, http.StatusOK, a.linkMessages(r.Context(), ms))
 }
 
 func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -718,7 +779,7 @@ func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *call
 	if !ok {
 		return
 	}
-	m, err := a.st.AddMessage(r.Context(), nil, &ch.ID, c.user.ID, body, att)
+	m, err := a.st.AddMessage(r.Context(), nil, &ch.ID, c.user.ID, body, att, a.mentions(r.Context(), c, body))
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -726,8 +787,46 @@ func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *call
 	if ids, err := a.st.ServerMemberIDs(r.Context(), s.ID); err == nil {
 		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ServerID: s.ID, ChannelID: ch.ID, MessageID: m.ID})
 	}
-	m.Attachments = a.withLinks(m.Attachments)
-	writeJSON(w, http.StatusCreated, m)
+	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), m))
+}
+
+// ── Typing ──────────────────────────────────────────────────────────────
+
+// The app calls these every few seconds while someone's writing a message;
+// the others in the chat or channel see "… is typing" until a few seconds
+// after the last one (or their message arrives).
+
+func (a *API) chatTyping(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	if ids, err := a.st.ChatMemberIDs(r.Context(), id); err == nil {
+		a.hub.Publish(r.Context(), live.Event{To: others(ids, c.user.ID), Type: "typing", ChatID: id, UserID: c.user.ID, UserName: c.user.Name})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) channelTyping(w http.ResponseWriter, r *http.Request, c *caller) {
+	ch, s, ok := a.channelFor(w, r, c)
+	if !ok {
+		return
+	}
+	if ids, err := a.st.ServerMemberIDs(r.Context(), s.ID); err == nil {
+		a.hub.Publish(r.Context(), live.Event{To: others(ids, c.user.ID), Type: "typing", ServerID: s.ID, ChannelID: ch.ID, UserID: c.user.ID, UserName: c.user.Name})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// others: ids without me.
+func others(ids []string, me string) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != me {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // ── One message ─────────────────────────────────────────────────────────
@@ -774,8 +873,7 @@ func (a *API) message(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !ok {
 		return
 	}
-	m.Attachments = a.withLinks(m.Attachments)
-	writeJSON(w, http.StatusOK, m)
+	writeJSON(w, http.StatusOK, a.linkMessage(r.Context(), m))
 }
 
 func (a *API) editMessage(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -806,7 +904,7 @@ func (a *API) editMessage(w http.ResponseWriter, r *http.Request, c *caller) {
 		invalid(w, "messageTooLong", "Messages can be up to 4,000 characters.")
 		return
 	}
-	if err := a.st.EditMessage(r.Context(), m.ID, c.user.ID, body); err != nil {
+	if err := a.st.EditMessage(r.Context(), m.ID, c.user.ID, body, a.mentions(r.Context(), c, body)); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			forbidden(w, "editOwn", "You can only edit your own messages.")
 			return

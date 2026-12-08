@@ -9,7 +9,7 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ kind?: PostKind; following?: boolean; author?: string; emptyTitle?: string; emptyDescription?: string }>()
+const props = defineProps<{ kind?: PostKind; following?: boolean; author?: string; tag?: string; emptyTitle?: string; emptyDescription?: string }>()
 const posts = ref<Post[]>([])
 const loading = ref(true)
 const more = ref(false)
@@ -22,7 +22,7 @@ async function load(older = false) {
   error.value = null
   try {
     const before = older ? posts.value.at(-1)?.createdAt : undefined
-    const list = await api.posts({ kind: props.kind, following: props.following, author: props.author, before })
+    const list = await api.posts({ kind: props.kind, following: props.following, author: props.author, tag: props.tag, before })
     posts.value = older ? [...posts.value, ...list] : list
     hasMore.value = list.length === PAGE
   } catch (e) {
@@ -32,7 +32,7 @@ async function load(older = false) {
   }
 }
 const hasMore = ref(false)
-watch(() => [props.kind, props.following, props.author], () => load(), { immediate: true })
+watch(() => [props.kind, props.following, props.author, props.tag], () => load(), { immediate: true })
 
 /** A post just made: at the top. */
 function add(p: Post) {

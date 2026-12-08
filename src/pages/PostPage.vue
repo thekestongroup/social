@@ -7,6 +7,7 @@ import { useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
 import PostCard from '../components/PostCard.vue'
 import { api, type Attachment, type Post } from '../lib/api'
+import { displayName } from '../lib/nicknames'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -45,7 +46,7 @@ async function reply(body: string, attachments: Attachment[]) {
     <div>
       <Button variant="ghost" size="sm" @click="router.back()"><ArrowLeft class="size-4" aria-hidden="true" /> {{ t('common.back') }}</Button>
     </div>
-    <h1 tabindex="-1" class="sr-only outline-none">{{ post?.title || (post ? t('posts.someonesPost', { name: post.author.name }) : t('titles.post')) }}</h1>
+    <h1 tabindex="-1" class="sr-only outline-none">{{ post?.title || (post ? t('posts.someonesPost', { name: displayName(post.author) }) : t('titles.post')) }}</h1>
     <AsyncState :loading="loading" :error="error" retryable @retry="load">
       <div v-if="post" class="flex flex-col gap-4">
         <PostCard :post="post" standalone @deleted="router.replace('/')" />

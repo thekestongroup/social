@@ -19,12 +19,15 @@ const channel = "keston_social"
 // what changed itself, so events stay small.
 type Event struct {
 	To   []string `json:"to"`
-	Type string   `json:"type"` // message, chat, server
+	Type string   `json:"type"` // message, chat, server, typing
 	// Where: the chat, or the server and channel.
 	ChatID    string `json:"chatId,omitempty"`
 	ServerID  string `json:"serverId,omitempty"`
 	ChannelID string `json:"channelId,omitempty"`
 	MessageID string `json:"messageId,omitempty"`
+	// Typing: who (it's not stored anywhere, so the name comes with it).
+	UserID   string `json:"userId,omitempty"`
+	UserName string `json:"userName,omitempty"`
 }
 
 type Hub struct {

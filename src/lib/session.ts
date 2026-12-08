@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { api, type Chat, type Me, type Server } from './api'
 import { t } from '../i18n'
+import { displayName } from './nicknames'
 
 /**
  * Who's signed in, and the lists the sidebar shows (their chats and
@@ -23,9 +24,9 @@ export async function loadServers() {
 }
 
 /** Someone, as Keston UI's Avatar wants them. */
-export function avatarOf(u: { name: string; picture?: string; email?: string; organisation?: string; personal?: boolean } | null | undefined) {
+export function avatarOf(u: { id: string; name: string; picture?: string; email?: string; organisation?: string; personal?: boolean } | null | undefined) {
   if (!u) return { name: t('people.deleted') }
-  return { name: u.name || u.email || t('people.someone'), avatar: u.picture || undefined, email: u.email, organisation: u.personal ? undefined : u.organisation }
+  return { name: displayName(u), avatar: u.picture || undefined, email: u.email, organisation: u.personal ? undefined : u.organisation }
 }
 
 /** A chat's name: its own, or who's in it. */
@@ -33,7 +34,7 @@ export function chatName(c: Chat): string {
   if (c.name) return c.name
   const others = c.members.filter((m) => m.id !== me.value?.user.id)
   if (!others.length) return t('chats.justYou')
-  return others.map((m) => m.name).join(', ')
+  return others.map((m) => displayName(m)).join(', ')
 }
 
 export const count = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString())

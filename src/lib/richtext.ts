@@ -1,0 +1,50 @@
+/**
+ * Splits what someone wrote into text, @mentions and #hashtags, the same way
+ * the API finds them (api/internal/text): a mention or hashtag starts after
+ * the start, a space or punctuation (not inside a word, an email address or
+ * a link).
+ */
+export type Part = { kind: 'text'; text: string } | { kind: 'mention'; text: string; handle: string } | { kind: 'tag'; text: string; tag: string }
+
+const word = /[\p{L}\p{N}_]/u
+const handleChar = /[A-Za-z0-9_]/
+
+export function parse(s: string): Part[] {
+  const parts: Part[] = []
+  const chars = Array.from(s)
+  let text = ''
+  let i = 0
+  while (i < chars.length) {
+    const c = chars[i]
+    const prev = i > 0 ? chars[i - 1] : ''
+    if ((c === '@' || c === '#') && (prev === '' || (!word.test(prev) && !'@#./&='.includes(prev)))) {
+      const ok = c === '@' ? (ch: string) => handleChar.test(ch) : (ch: string) => word.test(ch)
+      let j = i + 1
+      while (j < chars.length && ok(chars[j])) j++
+      const name = chars.slice(i + 1, j).join('')
+      const next = chars[j] ?? ''
+      const n = j - i - 1
+      const fits = c === '@' ? n >= 3 && n <= 30 : n >= 1 && n <= 50 && /\p{L}/u.test(name)
+      if (fits && !word.test(next)) {
+        if (text) parts.push({ kind: 'text', text })
+        text = ''
+        const raw = c + name
+        parts.push(c === '@' ? { kind: 'mention', text: raw, handle: name.toLowerCase() } : { kind: 'tag', text: raw, tag: name.toLowerCase() })
+        i = j
+        continue
+      }
+    }
+    text += c
+    i++
+  }
+  if (text) parts.push({ kind: 'text', text })
+  return parts
+}
+
+/** The @username being typed just before the cursor (for suggestions), if any. */
+export function mentionAt(s: string, cursor: number): { start: number; query: string } | undefined {
+  const before = s.slice(0, cursor)
+  const m = /(^|[^\p{L}\p{N}_@#./&=])@([A-Za-z0-9_]{0,30})$/u.exec(before)
+  if (!m) return undefined
+  return { start: cursor - m[2].length - 1, query: m[2] }
+}
