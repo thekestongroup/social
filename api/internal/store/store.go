@@ -67,8 +67,10 @@ type User struct {
 	ID             string `json:"id"`
 	OrganisationID string `json:"organisationId"`
 	Name           string `json:"name"`
-	Email          string `json:"email,omitempty"`
-	Picture        string `json:"picture,omitempty"`
+	// Their username in every Keston app (@handle), if Keston ID has said.
+	Handle  string `json:"handle,omitempty"`
+	Email   string `json:"email,omitempty"`
+	Picture string `json:"picture,omitempty"`
 	// Filled in for lists of people: their organisation's name, and
 	// whether it's a personal account.
 	Organisation string `json:"organisation,omitempty"`
@@ -78,12 +80,12 @@ type User struct {
 	Abilities appsettings.Abilities `json:"-"`
 }
 
-const userColumns = `u.id, u.organisation_id, u.name, u.email, u.picture, o.name, o.personal,
+const userColumns = `u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.email, u.picture, o.name, o.personal,
 	u.can_edit, u.edit_window, o.personal OR u.outside, o.personal OR u.public`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
+	err := row.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
 		&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public)
 	return &u, notFound(err)
 }
@@ -106,8 +108,8 @@ func scanUsers(rows pgx.Rows, err error) ([]User, error) {
 
 // Profile is what Keston ID says about someone when they sign in.
 type Profile struct {
-	ID, OrganisationID, OrganisationName, Name, Email, Picture string
-	Personal                                                   bool
+	ID, OrganisationID, OrganisationName, Name, Handle, Email, Picture string
+	Personal                                                           bool
 }
 
 // SaveProfile keeps the copy of someone (and their organisation) up to date.
@@ -121,17 +123,30 @@ func (s *Store) SaveProfile(ctx context.Context, p Profile) error {
 		ON CONFLICT (id) DO UPDATE SET name = $2, personal = $3`, p.OrganisationID, p.OrganisationName, p.Personal); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO users (id, organisation_id, name, email, picture) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO UPDATE SET organisation_id = $2, name = $3, email = $4, picture = $5, seen_at = now()`,
-		p.ID, p.OrganisationID, p.Name, p.Email, p.Picture); err != nil {
+	if err := freeHandle(ctx, tx, p.Handle, p.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO users (id, organisation_id, name, handle, email, picture) VALUES ($1, $2, $3, nullif($4, ''), $5, $6)
+		ON CONFLICT (id) DO UPDATE SET organisation_id = $2, name = $3, handle = coalesce(nullif($4, ''), users.handle), email = $5, picture = $6, seen_at = now()`,
+		p.ID, p.OrganisationID, p.Name, p.Handle, p.Email, p.Picture); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
+// freeHandle takes a username off whoever else had it here (they've changed
+// theirs in Keston ID, and someone else has taken it).
+func freeHandle(ctx context.Context, tx pgx.Tx, handle, userID string) error {
+	if handle == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE users SET handle = NULL WHERE handle = $1 AND id <> $2`, handle, userID)
+	return err
+}
+
 // Colleague is someone in an organisation's Keston ID directory.
 type Colleague struct {
-	ID, Name, Email, Picture string
+	ID, Name, Handle, Email, Picture string
 }
 
 // SaveColleagues adds (or updates) people from an organisation's Keston ID
@@ -141,13 +156,22 @@ func (s *Store) SaveColleagues(ctx context.Context, orgID string, people []Colle
 	if len(people) == 0 {
 		return nil
 	}
-	batch := &pgx.Batch{}
-	for _, p := range people {
-		batch.Queue(`INSERT INTO users (id, organisation_id, name, email, picture) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (id) DO UPDATE SET organisation_id = $2, name = $3, email = $4, picture = $5`,
-			p.ID, orgID, p.Name, p.Email, p.Picture)
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	return s.DB.SendBatch(ctx, batch).Close()
+	defer tx.Rollback(ctx)
+	for _, p := range people {
+		if err := freeHandle(ctx, tx, p.Handle, p.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO users (id, organisation_id, name, handle, email, picture) VALUES ($1, $2, $3, nullif($4, ''), $5, $6)
+			ON CONFLICT (id) DO UPDATE SET organisation_id = $2, name = $3, handle = coalesce(nullif($4, ''), users.handle), email = $5, picture = $6`,
+			p.ID, orgID, p.Name, p.Handle, p.Email, p.Picture); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) User(ctx context.Context, id string) (*User, error) {
@@ -164,11 +188,11 @@ func (s *Store) SearchPeople(ctx context.Context, me *User, q string, limit int)
 		WHERE u.id <> $1 AND (
 			-- Their own organisation: by name or email, or everyone.
 			(u.organisation_id = $2 AND ($4 = '' OR lower(u.name) LIKE '%' || lower($4) || '%'
-				OR lower(u.email) LIKE lower($4) || '%'))
+				OR lower(u.email) LIKE lower($4) || '%' OR u.handle LIKE lower(ltrim($4, '@')) || '%'))
 			-- Elsewhere, if both of them may: by exact email address, or
 			-- (between personal accounts) by name.
 			OR ($3 AND $4 <> '' AND u.organisation_id <> $2 AND (o.personal OR u.outside) AND (lower(u.email) = lower($4)
-				OR ($5 AND o.personal AND lower(u.name) LIKE '%' || lower($4) || '%')))
+				OR ($5 AND o.personal AND (lower(u.name) LIKE '%' || lower($4) || '%' OR u.handle LIKE lower(ltrim($4, '@')) || '%'))))
 		)
 		ORDER BY u.organisation_id = $2 DESC, u.name LIMIT $6`,
 		me.ID, me.OrganisationID, me.Abilities.Outside, q, me.Personal, limit))

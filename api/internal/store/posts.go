@@ -24,6 +24,9 @@ type Post struct {
 	Likes       int             `json:"likes"`
 	Liked       bool            `json:"liked"`
 	Replies     int             `json:"replies"`
+	// Who it mentions (IDs, then filled in by the API).
+	MentionIDs []string `json:"-"`
+	Mentions   []User   `json:"mentions"`
 }
 
 // Viewer is who's looking: what they may see depends on their organisation.
@@ -38,11 +41,11 @@ type Viewer struct {
 // public posts.
 const visible = `p.deleted_at IS NULL AND (p.organisation_id = $2 OR (p.public AND $3))`
 
-const postColumns = `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at,
+const postColumns = `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at, p.mentions::text[],
 	(SELECT count(*) FROM post_likes l WHERE l.post_id = p.id),
 	EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
 	(SELECT count(*) FROM posts r WHERE r.reply_to = p.id AND r.deleted_at IS NULL),
-	u.id, u.organisation_id, u.name, u.picture, o.name, o.personal`
+	u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.picture, o.name, o.personal`
 
 func scanPosts(rows pgx.Rows, err error) ([]Post, error) {
 	if err != nil {
@@ -50,8 +53,8 @@ func scanPosts(rows pgx.Rows, err error) ([]Post, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Post, error) {
 		var p Post
-		err := r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.Attachments, &p.Public, &p.ReplyTo, &p.CreatedAt,
-			&p.Likes, &p.Liked, &p.Replies, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Picture,
+		err := r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.Attachments, &p.Public, &p.ReplyTo, &p.CreatedAt, &p.MentionIDs,
+			&p.Likes, &p.Liked, &p.Replies, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Handle, &p.Author.Picture,
 			&p.Author.Organisation, &p.Author.Personal)
 		return p, err
 	})
@@ -64,14 +67,22 @@ type FeedQuery struct {
 	Following bool
 	// Author: only theirs.
 	Author string
+	// Tag: only with this hashtag (lowercase, no #). Replies too.
+	Tag    string
 	Before *time.Time
 	Limit  int
 }
 
 // Feed: posts the viewer may see, newest first (not replies).
 func (s *Store) Feed(ctx context.Context, v Viewer, q FeedQuery) ([]Post, error) {
-	where := visible + ` AND p.reply_to IS NULL AND p.kind = $4 AND ($5::timestamptz IS NULL OR p.created_at < $5)`
+	where := visible + ` AND p.kind = $4 AND ($5::timestamptz IS NULL OR p.created_at < $5)`
 	args := []any{v.UserID, v.OrganisationID, v.Public, q.Kind, q.Before, q.Limit}
+	if q.Tag != "" {
+		args = append(args, q.Tag)
+		where += fmt.Sprintf(` AND p.id IN (SELECT post_id FROM post_tags WHERE tag = $%d)`, len(args))
+	} else {
+		where += ` AND p.reply_to IS NULL`
+	}
 	if q.Following {
 		where += ` AND (p.author_id = $1 OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))`
 	}
@@ -110,14 +121,29 @@ type NewPost struct {
 	Attachments                                 json.RawMessage
 	Public                                      bool
 	ReplyTo                                     *string
+	// The people it mentions, and its hashtags.
+	Mentions, Tags []string
 }
 
 func (s *Store) CreatePost(ctx context.Context, p NewPost) (string, error) {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
 	var id string
-	err := s.DB.QueryRow(ctx, `INSERT INTO posts (author_id, organisation_id, kind, title, body, attachments, public, reply_to)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, p.AuthorID, p.OrganisationID, p.Kind, p.Title, p.Body,
-		p.Attachments, p.Public, p.ReplyTo).Scan(&id)
-	return id, err
+	if err := tx.QueryRow(ctx, `INSERT INTO posts (author_id, organisation_id, kind, title, body, attachments, public, reply_to, mentions)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::uuid[]) RETURNING id`, p.AuthorID, p.OrganisationID, p.Kind, p.Title, p.Body,
+		p.Attachments, p.Public, p.ReplyTo, nonNil(p.Mentions)).Scan(&id); err != nil {
+		return "", err
+	}
+	if len(p.Tags) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO post_tags (post_id, tag) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
+			id, p.Tags); err != nil {
+			return "", err
+		}
+	}
+	return id, tx.Commit(ctx)
 }
 
 // PostAuthor: who wrote it, and their organisation.

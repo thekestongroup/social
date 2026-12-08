@@ -143,7 +143,7 @@ func (s *Store) ServerMembers(ctx context.Context, serverID string) ([]User, []s
 	for rows.Next() {
 		var u User
 		var role string
-		if err := rows.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
+		if err := rows.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
 			&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &role); err != nil {
 			return nil, nil, err
 		}

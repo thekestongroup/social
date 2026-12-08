@@ -23,6 +23,7 @@ import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
 import { api, oldestFirst, type Attachment, type Message, type Server, type User } from '../lib/api'
 import { onLive } from '../lib/live'
+import { useTyping } from '../lib/typing'
 import { avatarOf, loadServers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
@@ -93,6 +94,12 @@ async function send(body: string, attachments: Attachment[]) {
   if (current.value) upsert(await api.sendToChannel(current.value.id, body, attachments))
 }
 
+const typing = useTyping((e) => e.channelId === current.value?.id)
+watch(() => current.value?.id, typing.clear)
+function sayTyping() {
+  if (current.value) api.channelTyping(current.value.id).catch(() => undefined)
+}
+
 let stop: (() => void) | undefined
 onMounted(() => {
   stop = onLive(async (e) => {
@@ -100,7 +107,9 @@ onMounted(() => {
     if (e.type === 'server') return void load()
     if (e.type === 'message' && e.channelId === current.value?.id && e.messageId) {
       try {
-        upsert(await api.message(e.messageId))
+        const m = await api.message(e.messageId)
+        upsert(m)
+        typing.stopped(m.author?.id)
       } catch {
         // Gone.
       }
@@ -289,7 +298,9 @@ const serverMenu = computed(() => {
             @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
           />
           <div class="border-t border-ink/10 p-3">
-            <Composer :key="current?.id" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" />
+            <Composer :key="current?.id" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
+              <template #above><p class="h-4 truncate text-xs text-ink/65" aria-live="polite">{{ typing.label.value }}</p></template>
+            </Composer>
           </div>
         </template>
       </section>

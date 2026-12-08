@@ -3,10 +3,12 @@
 // upload as soon as they're picked, so sending is quick. Used for messages
 // (chats and channels) and posts.
 import { ImagePlus, SendHorizontal, Video, X } from '@lucide/vue'
-import { Button, InputTextArea, Spinner, useNotifications } from '@thekestongroup/ui'
+import { ActionList, Avatar, Button, InputTextArea, Spinner, useNotifications, type ActionListItem } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { api, type Attachment, type Gif } from '../lib/api'
-import { me } from '../lib/session'
+import { api, type Attachment, type Gif, type User } from '../lib/api'
+import { displayName } from '../lib/nicknames'
+import { mentionAt } from '../lib/richtext'
+import { avatarOf, me } from '../lib/session'
 import GifPicker from './GifPicker.vue'
 import VoiceRecorder from './VoiceRecorder.vue'
 import { useI18n } from 'vue-i18n'
@@ -28,6 +30,8 @@ const props = withDefaults(
     /** Send with nothing written (e.g. a video's text is optional). */
     requireBody?: boolean
     send: (body: string, attachments: Attachment[]) => Promise<void>
+    /** Called (at most every few seconds) while something's being written: "… is typing". */
+    typing?: () => void
   }>(),
   { allow: () => ['image', 'gif', 'voice'], maxLength: 4000, placeholder: '' },
 )
@@ -78,6 +82,33 @@ function picked(e: Event, kind: 'image' | 'video') {
 
 function addGif(g: Gif) {
   pending.value.push({ key: next++, kind: 'gif', name: g.title || t('attachments.gif'), preview: g.preview, uploaded: { kind: 'gif', ...g } })
+  backToWriting()
+}
+
+// After picking a GIF, back to the message box, so Enter sends. The picker
+// hands focus back to its button as it closes (Enter there would open it
+// again), so for a moment focus landing anywhere else comes here instead.
+const form = ref<HTMLFormElement>()
+function backToWriting() {
+  const box = form.value?.querySelector('textarea')
+  if (!form.value || !box) return
+  box.focus()
+  const el = form.value
+  const redirect = (e: FocusEvent) => {
+    if (e.target !== box) box.focus()
+    stop()
+  }
+  const stop = () => el.removeEventListener('focusin', redirect)
+  el.addEventListener('focusin', redirect)
+  setTimeout(stop, 1000)
+}
+
+// "… is typing": tell the others now and then while writing.
+let lastTyping = 0
+function input(value: string) {
+  if (!props.typing || !value.trim() || Date.now() - lastTyping < 3000) return
+  lastTyping = Date.now()
+  props.typing()
 }
 
 function recorded(blob: Blob, seconds: number) {
@@ -98,6 +129,7 @@ async function submit() {
       pending.value.flatMap((p) => (p.uploaded ? [p.uploaded] : [])),
     )
     body.value = ''
+    lastTyping = 0
     pending.value.forEach((p) => p.preview?.startsWith('blob:') && URL.revokeObjectURL(p.preview))
     pending.value = []
   } catch (e) {
@@ -107,7 +139,69 @@ async function submit() {
   }
 }
 
+// ── @mentions: people to pick as you type @… ───────────────────────────
+// Only people you may mention (with a username). Tab or Enter picks the
+// first; ↓ goes into the list; Escape closes it.
+const suggestions = ref<User[]>([])
+let mention: { start: number; query: string } | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+let searchSeq = 0
+function findMention() {
+  const box = form.value?.querySelector('textarea')
+  mention = box ? mentionAt(body.value, box.selectionStart ?? body.value.length) : undefined
+  clearTimeout(searchTimer)
+  if (!mention || !mention.query) {
+    suggestions.value = []
+    return
+  }
+  const query = mention.query
+  const seq = ++searchSeq
+  searchTimer = setTimeout(async () => {
+    try {
+      const people = await api.people(query, { mentionable: true })
+      if (seq === searchSeq) suggestions.value = people.filter((p) => p.id !== me.value?.user.id).slice(0, 6)
+    } catch {
+      suggestions.value = []
+    }
+  }, 150)
+}
+const suggestionItems = computed<ActionListItem[]>(() =>
+  suggestions.value.map((u) => ({ key: u.id, label: displayName(u), description: `@${u.handle}` })),
+)
+function pickMention(item: ActionListItem | undefined) {
+  const u = suggestions.value.find((p) => p.id === item?.key)
+  const box = form.value?.querySelector('textarea')
+  if (!u?.handle || !mention || !box) return
+  const insert = `@${u.handle} `
+  const end = mention.start + 1 + mention.query.length
+  const pos = mention.start + insert.length
+  body.value = body.value.slice(0, mention.start) + insert + body.value.slice(end)
+  suggestions.value = []
+  mention = undefined
+  requestAnimationFrame(() => {
+    box.focus()
+    box.setSelectionRange(pos, pos)
+  })
+}
+
 function keydown(e: KeyboardEvent) {
+  if (suggestions.value.length && !e.isComposing) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      suggestions.value = []
+      return
+    }
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+      e.preventDefault()
+      pickMention(suggestionItems.value[0])
+      return
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      form.value?.querySelector<HTMLElement>('[data-mentions] button, [data-mentions] a')?.focus()
+      return
+    }
+  }
   if (props.enterSends && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     void submit()
@@ -120,7 +214,7 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
 </script>
 
 <template>
-  <form class="flex flex-col gap-2" @submit.prevent="submit">
+  <form ref="form" class="flex flex-col gap-2" @submit.prevent="submit">
     <ul v-if="pending.length" class="flex flex-wrap gap-2" :aria-label="t('composer.attached')">
       <template v-for="p in pending" :key="p.key">
       <!-- A GIF: just the GIF, with × to take it off before sending. -->
@@ -165,7 +259,17 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
       :placeholder="placeholder"
       :max-length="maxLength"
       @keydown="keydown"
+      @update:model-value="input"
+      @input="findMention"
+      @click="findMention"
     />
+    <div v-if="suggestions.length" data-mentions>
+      <ActionList :items="suggestionItems" :label="t('composer.mentionSuggestions')" :chevron="false" @select="pickMention">
+        <template #leading="{ item }">
+          <Avatar :user="avatarOf(suggestions.find((u) => u.id === item.key))" size="sm" decorative />
+        </template>
+      </ActionList>
+    </div>
     <div class="flex flex-wrap items-center gap-1">
       <template v-if="allow.includes('image')">
         <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple class="hidden" @change="picked($event, 'image')" />

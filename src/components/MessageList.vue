@@ -8,6 +8,8 @@ import { RouterLink } from 'vue-router'
 import { api, type Message } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
+import { displayName } from '../lib/nicknames'
+import RichText from './RichText.vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -110,13 +112,13 @@ function startsGroup(i: number) {
       <div class="w-8 shrink-0">
         <RouterLink v-if="startsGroup(i) && m.author" :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
           <Avatar :user="avatarOf(m.author)" size="sm" decorative />
-          <span class="sr-only">{{ m.author.name }}</span>
+          <span class="sr-only">{{ displayName(m.author) }}</span>
         </RouterLink>
         <Avatar v-else-if="startsGroup(i)" :user="avatarOf(null)" size="sm" decorative />
       </div>
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <p v-if="startsGroup(i)" class="text-sm">
-          <span class="font-bold">{{ m.author?.name ?? t('people.deleted') }}</span>
+          <span class="font-bold">{{ displayName(m.author) }}</span>
           <span v-if="m.author && !m.author.personal && m.author.organisationId !== me?.organisation.id" class="text-ink/65"> · {{ m.author.organisation }}</span>
           <RelativeTime :date="m.createdAt" class="ml-1.5 text-xs text-ink/65" />
         </p>
@@ -127,7 +129,7 @@ function startsGroup(i: number) {
           <Button size="sm" variant="primary" type="submit">{{ t('common.save') }}</Button>
         </form>
         <template v-else>
-          <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap">{{ m.body }}<span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
+          <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
           <Attachments :items="m.attachments" compact />
         </template>
       </div>

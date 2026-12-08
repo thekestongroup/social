@@ -11,11 +11,16 @@ export interface User {
   id: string
   organisationId: string
   name: string
+  /** Their username in every Keston app (@handle), if Keston Social knows it. */
+  handle?: string
   email?: string
   picture?: string
   organisation?: string
   personal: boolean
 }
+
+/** Who may @mention a personal account (Settings → Privacy). Friends: people who follow each other. */
+export type MentionPrivacy = 'no_one' | 'friends' | 'friends_of_friends' | 'everyone'
 
 export interface Organisation {
   id: string
@@ -61,6 +66,8 @@ export interface Message {
   createdAt: string
   editedAt?: string
   deleted?: boolean
+  /** Who it @mentions. */
+  mentions?: User[]
 }
 
 export interface Chat {
@@ -107,6 +114,8 @@ export interface Post {
   likes: number
   liked: boolean
   replies: number
+  /** Who it @mentions. */
+  mentions?: User[]
 }
 
 export interface Gif {
@@ -191,9 +200,13 @@ export const api = {
   me: () => call<Me>('GET', '/me'),
   launcher: () => call<LauncherApp[]>('GET', '/launcher'),
 
-  people: (query = '') => call<User[]>('GET', `/people${q({ q: query })}`),
-  person: (id: string) => call<Person>('GET', `/directory/${id}`),
-  follow: (id: string, on: boolean) => call<Person['follows']>('PUT', `/directory/${id}/follow`, { on }),
+  people: (query = '', opts: { mentionable?: boolean } = {}) => call<User[]>('GET', `/people${q({ q: query, mentionable: opts.mentionable ? 1 : undefined })}`),
+  person: (id: string) => call<Person>('GET', `/people/${id}`),
+  follow: (id: string, on: boolean) => call<Person['follows']>('PUT', `/people/${id}/follow`, { on }),
+  privacy: () => call<{ mentions: MentionPrivacy }>('GET', '/me/privacy'),
+  setPrivacy: (mentions: MentionPrivacy) => call<{ mentions: MentionPrivacy }>('PUT', '/me/privacy', { mentions }),
+  nicknames: () => call<{ userId: string; nickname: string }[]>('GET', '/nicknames'),
+  setNickname: (id: string, nickname: string) => call<{ userId: string; nickname: string }>('PUT', `/nicknames/${id}`, { nickname }),
 
   chats: () => call<Chat[]>('GET', '/chats'),
   createChat: (userIds: string[], name = '') => call<Chat>('POST', '/chats', { userIds, name }),
@@ -204,6 +217,8 @@ export const api = {
   chatMessages: (id: string, before?: string) => call<Message[]>('GET', `/chats/${id}/messages${q({ before })}`),
   sendToChat: (id: string, body: string, attachments: Attachment[]) => call<Message>('POST', `/chats/${id}/messages`, { body, attachments }),
   readChat: (id: string) => call<void>('POST', `/chats/${id}/read`),
+  chatTyping: (id: string) => call<void>('POST', `/chats/${id}/typing`),
+  channelTyping: (id: string) => call<void>('POST', `/channels/${id}/typing`),
 
   servers: () => call<Server[]>('GET', '/servers'),
   discoverServers: (query = '') => call<Server[]>('GET', `/servers/discover${q({ q: query })}`),
@@ -227,7 +242,7 @@ export const api = {
   editMessage: (id: string, body: string) => call<Message>('PATCH', `/messages/${id}`, { body }),
   deleteMessage: (id: string) => call<void>('DELETE', `/messages/${id}`),
 
-  posts: (params: { kind?: PostKind; following?: boolean; author?: string; before?: string }) => call<Post[]>('GET', `/posts${q(params)}`),
+  posts: (params: { kind?: PostKind; following?: boolean; author?: string; tag?: string; before?: string }) => call<Post[]>('GET', `/posts${q(params)}`),
   createPost: (body: { kind: PostKind; title?: string; body: string; attachments: Attachment[]; public?: boolean; replyTo?: string }) =>
     call<Post>('POST', '/posts', body),
   post: (id: string) => call<{ post: Post; replies: Post[] }>('GET', `/posts/${id}`),

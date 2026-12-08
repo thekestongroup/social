@@ -160,10 +160,13 @@ type Message struct {
 	CreatedAt   time.Time       `json:"createdAt"`
 	EditedAt    *time.Time      `json:"editedAt,omitempty"`
 	Deleted     bool            `json:"deleted,omitempty"`
+	// Who it mentions (IDs, then filled in by the API).
+	MentionIDs []string `json:"-"`
+	Mentions   []User   `json:"mentions"`
 }
 
-const messageColumns = `m.id, m.chat_id, m.channel_id, m.body, m.attachments, m.created_at, m.edited_at, m.deleted_at IS NOT NULL,
-	u.id, u.organisation_id, u.name, u.email, u.picture, o.name, o.personal`
+const messageColumns = `m.id, m.chat_id, m.channel_id, m.body, m.attachments, m.created_at, m.edited_at, m.deleted_at IS NOT NULL, m.mentions::text[],
+	u.id, u.organisation_id, u.name, u.handle, u.email, u.picture, o.name, o.personal`
 
 // messages: newest first, before a time (nil: the newest).
 func (s *Store) messages(ctx context.Context, where string, id string, before *time.Time, limit int) ([]Message, error) {
@@ -176,16 +179,19 @@ func (s *Store) messages(ctx context.Context, where string, id string, before *t
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
 		var m Message
-		var uid, org, name, email, pic, orgName *string
+		var uid, org, name, handle, email, pic, orgName *string
 		var personal *bool
-		err := r.Scan(&m.ID, &m.ChatID, &m.ChannelID, &m.Body, &m.Attachments, &m.CreatedAt, &m.EditedAt, &m.Deleted,
-			&uid, &org, &name, &email, &pic, &orgName, &personal)
+		err := r.Scan(&m.ID, &m.ChatID, &m.ChannelID, &m.Body, &m.Attachments, &m.CreatedAt, &m.EditedAt, &m.Deleted, &m.MentionIDs,
+			&uid, &org, &name, &handle, &email, &pic, &orgName, &personal)
 		if uid != nil {
 			m.Author = &User{ID: *uid, OrganisationID: *org, Name: *name, Picture: *pic, Organisation: *orgName,
 				Personal: *personal}
+			if handle != nil {
+				m.Author.Handle = *handle
+			}
 		}
 		if m.Deleted {
-			m.Body, m.Attachments = "", json.RawMessage("[]")
+			m.Body, m.Attachments, m.MentionIDs = "", json.RawMessage("[]"), nil
 		}
 		return m, err
 	})
@@ -212,15 +218,15 @@ func (s *Store) MessageByID(ctx context.Context, id string) (*Message, error) {
 
 // AddMessage posts a message in a chat (chatID) or a channel (channelID).
 func (s *Store) AddMessage(ctx context.Context, chatID, channelID *string, authorID, body string,
-	attachments json.RawMessage) (*Message, error) {
+	attachments json.RawMessage, mentions []string) (*Message, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	if err := tx.QueryRow(ctx, `INSERT INTO messages (chat_id, channel_id, author_id, body, attachments)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`, chatID, channelID, authorID, body, attachments).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO messages (chat_id, channel_id, author_id, body, attachments, mentions)
+		VALUES ($1, $2, $3, $4, $5, $6::uuid[]) RETURNING id`, chatID, channelID, authorID, body, attachments, nonNil(mentions)).Scan(&id); err != nil {
 		return nil, err
 	}
 	if chatID != nil {
@@ -239,9 +245,9 @@ func (s *Store) AddMessage(ctx context.Context, chatID, channelID *string, autho
 	return s.MessageByID(ctx, id)
 }
 
-func (s *Store) EditMessage(ctx context.Context, id, authorID, body string) error {
-	tag, err := s.DB.Exec(ctx, `UPDATE messages SET body = $3, edited_at = now() WHERE id = $1 AND author_id = $2
-		AND deleted_at IS NULL`, id, authorID, body)
+func (s *Store) EditMessage(ctx context.Context, id, authorID, body string, mentions []string) error {
+	tag, err := s.DB.Exec(ctx, `UPDATE messages SET body = $3, mentions = $4::uuid[], edited_at = now() WHERE id = $1 AND author_id = $2
+		AND deleted_at IS NULL`, id, authorID, body, nonNil(mentions))
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

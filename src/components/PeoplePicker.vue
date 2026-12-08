@@ -6,6 +6,7 @@ import { Avatar, Input, Spinner } from '@thekestongroup/ui'
 import { onMounted, ref, watch } from 'vue'
 import { api, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
+import { displayName } from '../lib/nicknames'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -60,7 +61,7 @@ function toggle(u: User) {
         >
           <Avatar :user="avatarOf(u)" size="sm" decorative />
           <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-sm font-bold">{{ u.name }}</span>
+            <span class="truncate text-sm font-bold">{{ displayName(u) }}</span>
             <span class="truncate text-xs text-ink/65">{{ u.organisationId === me?.organisation.id ? u.email : u.personal ? t('people.personal') : u.organisation }}</span>
           </span>
           <Check v-if="isSelected(u)" class="size-4 text-accent-fg" aria-hidden="true" />

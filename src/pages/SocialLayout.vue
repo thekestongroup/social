@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Every signed-in page: the header, the sidebar (pages, and your servers),
 // and live updates for the chats and servers lists.
-import { Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Users } from '@lucide/vue'
+import { Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users } from '@lucide/vue'
 import { AppShell, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { api } from '../lib/api'
-import { loginHintFor, signOut, switchUser } from '../lib/auth'
+import { idUrl, loginHintFor, signOut, switchUser } from '../lib/auth'
 import { loadFavouriteGifs } from '../lib/gifs'
+import { loadNicknames } from '../lib/nicknames'
 import { onLive } from '../lib/live'
 import { chats, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
@@ -18,16 +19,31 @@ const route = useRoute()
 const error = ref<string>()
 const active = (to: string, exact = true) => (exact ? route.path === to : route.path === to || route.path.startsWith(`${to}/`))
 
+const unread = computed(() => chats.value.reduce((n, c) => n + c.unread, 0))
+
+// The tab's title, with how many unread messages there are: "(1) Messages – Keston Social".
+watch(
+  // fullPath: the router sets the plain title on every navigation.
+  [() => route.fullPath, unread],
+  ([, n]) => {
+    const title = route.meta.title
+    const page = title ? t('titles.page', { page: t(title) }) : t('app.name')
+    document.title = n ? t('titles.unread', { n, title: page }) : page
+  },
+  { immediate: true, flush: 'post' },
+)
+
 const nav = computed<SidebarSection[]>(() => {
-  const unread = chats.value.reduce((n, c) => n + c.unread, 0)
   const items: SidebarSection['items'] = [
     { label: t('titles.home'), icon: House, to: '/', active: active('/') || active('/posts', false) },
     { label: t('titles.shorts'), icon: Clapperboard, to: '/shorts', active: active('/shorts') },
     { label: t('titles.videos'), icon: MonitorPlay, to: '/videos', active: active('/videos') },
-    { label: t('titles.messages'), icon: MessageCircle, to: '/messages', active: active('/messages', false), ...(unread ? { badge: unread, badgeColor: 'red' as const } : {}) },
+    { label: t('titles.messages'), icon: MessageCircle, to: '/messages', active: active('/messages', false), ...(unread.value ? { badge: unread.value, badgeColor: 'red' as const } : {}) },
     { label: t('titles.servers'), icon: MessagesSquare, to: '/servers', active: active('/servers') },
-    { label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) },
   ]
+  // The directory is your organisation's people: personal accounts have none.
+  if (!me.value?.organisation.personal) items.push({ label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) })
+  items.push({ label: t('titles.settings'), icon: Settings, to: '/settings', active: active('/settings') })
   const sections: SidebarSection[] = [{ items }]
   if (servers.value.length)
     sections.push({
@@ -72,6 +88,8 @@ onMounted(async () => {
   void loadLauncher()
   // For the stars on GIFs (they're shown again when the picker opens).
   loadFavouriteGifs().catch(() => undefined)
+  // Your nicknames for people (from Keston ID), shown in place of their names.
+  loadNicknames().catch(() => undefined)
   // Chats and servers change elsewhere: keep the lists current (a burst of
   // events is one refresh).
   stop = onLive((e) => {
@@ -84,6 +102,11 @@ onMounted(async () => {
   })
 })
 onBeforeUnmount(() => stop?.())
+
+// Your own account (name, picture, password) is in Keston ID.
+function accountSettings() {
+  window.location.assign(`${idUrl()}/account`)
+}
 
 const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_BUILD__ || undefined }
 </script>
@@ -109,6 +132,7 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
     :footer="footer"
     :launcher="{ current: 'social', apps: launcherApps ?? [ownApp], loginHint: me.user.email ? loginHintFor({ user: { email: me.user.email } }) : undefined }"
     :user-actions="['account-settings', 'switch-account', 'log-out']"
+    @account-settings="accountSettings"
     @switch-account="switchUser"
     @log-out="signOut"
   >

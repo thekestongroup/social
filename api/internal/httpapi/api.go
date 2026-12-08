@@ -62,6 +62,10 @@ func (a *API) Handler() http.Handler {
 	}
 
 	h("GET /api/me", a.me)
+	h("GET /api/me/privacy", a.privacy)
+	h("PUT /api/me/privacy", a.setPrivacy)
+	h("GET /api/nicknames", a.nicknames)
+	h("PUT /api/nicknames/{id}", a.setNickname)
 	h("GET /api/launcher", a.launcher)
 	h("GET /api/people", a.searchPeople)
 	h("GET /api/people/{id}", a.person)
@@ -76,6 +80,7 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/chats/{id}/messages", a.chatMessages)
 	h("POST /api/chats/{id}/messages", a.sendChatMessage)
 	h("POST /api/chats/{id}/read", a.readChat)
+	h("POST /api/chats/{id}/typing", a.chatTyping)
 
 	h("GET /api/servers", a.servers)
 	h("GET /api/servers/discover", a.discoverServers)
@@ -94,6 +99,7 @@ func (a *API) Handler() http.Handler {
 	h("DELETE /api/channels/{id}", a.deleteChannel)
 	h("GET /api/channels/{id}/messages", a.channelMessages)
 	h("POST /api/channels/{id}/messages", a.sendChannelMessage)
+	h("POST /api/channels/{id}/typing", a.channelTyping)
 
 	h("GET /api/messages/{id}", a.message)
 	h("PATCH /api/messages/{id}", a.editMessage)
@@ -142,8 +148,9 @@ func (a *API) withCaller(f func(w http.ResponseWriter, r *http.Request, c *calle
 		last := a.seen[claims.Subject]
 		a.mu.Unlock()
 		// Every few minutes: settings changed in Keston Admin apply "within a
-		// few minutes".
-		if time.Since(last) > 5*time.Minute {
+		// few minutes". And on every page load (/api/me), so a name or picture
+		// just changed in Keston ID shows as soon as Social is reloaded.
+		if time.Since(last) > 5*time.Minute || r.URL.Path == "/api/me" {
 			if err := a.refreshProfile(r, claims); err != nil {
 				// Keston ID is unreachable: carry on with what we have, if anything.
 				slog.Warn("refresh profile", "user", claims.Subject, "error", err)
@@ -177,6 +184,7 @@ func (a *API) refreshProfile(r *http.Request, claims *auth.Claims) error {
 		User struct {
 			ID           string `json:"id"`
 			Name         string `json:"name"`
+			Handle       string `json:"handle"`
 			Email        string `json:"email"`
 			Organisation string `json:"organisation"`
 			Personal     bool   `json:"personal"`
@@ -197,7 +205,7 @@ func (a *API) refreshProfile(r *http.Request, claims *auth.Claims) error {
 		name = "Personal"
 	}
 	if err := a.st.SaveProfile(r.Context(), store.Profile{ID: claims.Subject, OrganisationID: claims.Organisation,
-		OrganisationName: name, Personal: me.User.Personal, Name: me.User.Name, Email: me.User.Email,
+		OrganisationName: name, Personal: me.User.Personal, Name: me.User.Name, Handle: me.User.Handle, Email: me.User.Email,
 		Picture: info.Picture}); err != nil {
 		return err
 	}
@@ -239,6 +247,7 @@ func (a *API) syncColleagues(r *http.Request, c *caller, q string) {
 			ID     string `json:"id"`
 			Name   string `json:"name"`
 			Email  string `json:"email"`
+			Handle string `json:"handle"`
 			Avatar string `json:"avatar"`
 		} `json:"people"`
 	}
@@ -248,7 +257,7 @@ func (a *API) syncColleagues(r *http.Request, c *caller, q string) {
 	}
 	people := make([]store.Colleague, 0, len(page.People))
 	for _, p := range page.People {
-		people = append(people, store.Colleague{ID: p.ID, Name: p.Name, Email: p.Email, Picture: p.Avatar})
+		people = append(people, store.Colleague{ID: p.ID, Name: p.Name, Handle: p.Handle, Email: p.Email, Picture: p.Avatar})
 	}
 	if err := a.st.SaveColleagues(r.Context(), c.org.ID, people); err != nil {
 		slog.ErrorContext(r.Context(), "save colleagues", "err", err)
@@ -306,6 +315,16 @@ func (a *API) searchPeople(w http.ResponseWriter, r *http.Request, c *caller) {
 	if err != nil {
 		serverError(w, r, err)
 		return
+	}
+	// ?mentionable=1: only people the caller may @mention (with a username).
+	if r.URL.Query().Get("mentionable") == "1" {
+		keep := people[:0]
+		for i := range people {
+			if ok, err := a.st.MayMention(r.Context(), c.user, &people[i]); err == nil && ok && people[i].Handle != "" {
+				keep = append(keep, people[i])
+			}
+		}
+		people = keep
 	}
 	for i := range people {
 		if people[i].OrganisationID != c.org.ID || c.org.Personal {

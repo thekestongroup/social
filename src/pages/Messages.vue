@@ -10,6 +10,7 @@ import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
 import { api, oldestFirst, type Attachment, type Chat, type Message, type User } from '../lib/api'
 import { onLive } from '../lib/live'
+import { useTyping } from '../lib/typing'
 import { avatarOf, chatName, chats, loadChats, me } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
@@ -68,6 +69,11 @@ async function send(body: string, attachments: Attachment[]) {
   upsert(m)
 }
 
+const typing = useTyping((e) => !!e.chatId && e.chatId === props.id)
+function sayTyping() {
+  if (props.id) api.chatTyping(props.id).catch(() => undefined)
+}
+
 function upsert(m: Message) {
   const i = messages.value.findIndex((x) => x.id === m.id)
   if (i >= 0) messages.value[i] = m
@@ -80,7 +86,9 @@ onMounted(() => {
   stop = onLive(async (e) => {
     if (e.type !== 'message' || !e.chatId || e.chatId !== props.id || !e.messageId) return
     try {
-      upsert(await api.message(e.messageId))
+      const m = await api.message(e.messageId)
+      upsert(m)
+      typing.stopped(m.author?.id)
       if (document.visibilityState === 'visible') void markRead(e.chatId)
     } catch {
       // Gone (we left the chat?): nothing to show.
@@ -220,7 +228,9 @@ function preview(c: Chat) {
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
         />
         <div class="border-t border-ink/10 p-3">
-          <Composer :key="id" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" />
+          <Composer :key="id" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
+            <template #above><p class="h-4 truncate text-xs text-ink/65" aria-live="polite">{{ typing.label.value }}</p></template>
+          </Composer>
         </div>
       </template>
       <div v-else class="flex flex-1 items-center justify-center p-6">

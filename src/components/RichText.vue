@@ -1,0 +1,35 @@
+<script setup lang="ts">
+// What someone wrote, with @mentions linking to profiles (only the people it
+// really mentions: the API says who) and #hashtags to their posts.
+import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
+import type { User } from '../lib/api'
+import { displayName, nicknames } from '../lib/nicknames'
+import { parse } from '../lib/richtext'
+import { me } from '../lib/session'
+
+const props = defineProps<{ text: string; mentions?: User[] }>()
+
+const parts = computed(() => {
+  const byHandle = new Map((props.mentions ?? []).filter((u) => u.handle).map((u) => [u.handle!, u]))
+  return parse(props.text).map((p) => (p.kind === 'mention' ? { ...p, user: byHandle.get(p.handle) } : p))
+})
+// Shown as @nickname when you've given them one, otherwise as written.
+const label = (u: User, written: string) => (nicknames.value[u.id] ? `@${displayName(u)}` : written)
+</script>
+
+<template>
+  <template v-for="(p, i) in parts" :key="i">
+    <RouterLink
+      v-if="p.kind === 'mention' && 'user' in p && p.user"
+      :to="`/directory/${p.user.id}`"
+      :class="[
+        'rounded px-0.5 font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus',
+        p.user.id === me?.user.id ? 'bg-yellow-fg/10 text-yellow-fg' : 'text-blue-fg',
+      ]"
+      >{{ label(p.user, p.text) }}</RouterLink
+    >
+    <RouterLink v-else-if="p.kind === 'tag'" :to="`/tags/${encodeURIComponent(p.tag)}`" class="text-blue-fg hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ p.text }}</RouterLink>
+    <template v-else>{{ p.text }}</template>
+  </template>
+</template>

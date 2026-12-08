@@ -8,6 +8,8 @@ import { RouterLink } from 'vue-router'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count, me } from '../lib/session'
 import Attachments from './Attachments.vue'
+import { displayName } from '../lib/nicknames'
+import RichText from './RichText.vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -67,11 +69,11 @@ const more = computed(() => [
       <header class="flex items-start gap-3">
         <RouterLink :to="`/directory/${post.author.id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus">
           <Avatar :user="avatarOf(post.author)" size="md" decorative />
-          <span class="sr-only">{{ post.author.name }}</span>
+          <span class="sr-only">{{ displayName(post.author) }}</span>
         </RouterLink>
         <div class="flex min-w-0 flex-1 flex-col">
           <p class="flex flex-wrap items-baseline gap-x-1.5">
-            <RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ post.author.name }}</RouterLink>
+            <RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ displayName(post.author) }}</RouterLink>
             <span v-if="outsider" class="text-sm text-ink/65">{{ post.author.organisation }}</span>
           </p>
           <p class="flex items-center gap-1.5 text-sm text-ink/65">
@@ -87,8 +89,8 @@ const more = computed(() => [
         <Menu :items="more" :label="t('posts.more')" size="sm" />
       </header>
 
-      <h2 v-if="post.title" class="text-lg font-bold">{{ post.title }}</h2>
-      <p v-if="post.body" class="break-words whitespace-pre-wrap">{{ post.body }}</p>
+      <h2 v-if="post.title" class="text-lg font-bold"><RichText :text="post.title" :mentions="post.mentions" /></h2>
+      <p v-if="post.body" class="break-words whitespace-pre-wrap"><RichText :text="post.body" :mentions="post.mentions" /></p>
       <Attachments :items="post.attachments" />
 
       <footer class="-mx-2 -mb-2 flex items-center gap-1 border-t border-ink/10 pt-2">

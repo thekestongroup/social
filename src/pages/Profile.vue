@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Someone's profile: who they are, following them, messaging them, and
 // their posts.
-import { MessageCircle, UserCheck, UserPlus } from '@lucide/vue'
-import { AsyncState, Avatar, Button, Card, Tabs, useNotifications } from '@thekestongroup/ui'
+import { MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
+import { AsyncState, Avatar, Button, Card, Input, Slideover, Tabs, useNotifications } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PostFeed from '../components/PostFeed.vue'
 import { api, type Person, type PostKind } from '../lib/api'
 import { avatarOf, count, loadChats, me } from '../lib/session'
+import { displayName, nicknames, setNickname } from '../lib/nicknames'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -38,6 +39,27 @@ async function follow() {
   person.value.follows = await api.follow(props.id, !person.value.follows.followed)
 }
 
+// Your nickname for them: only you see it, in every Keston app.
+const nickname = computed(() => nicknames.value[props.id] ?? '')
+const naming = ref(false)
+const draft = ref('')
+const saving = ref<'idle' | 'loading'>('idle')
+function startNaming() {
+  draft.value = nickname.value
+  naming.value = true
+}
+async function saveNickname(value = draft.value) {
+  saving.value = 'loading'
+  try {
+    await setNickname(props.id, value.trim())
+    naming.value = false
+  } catch (e) {
+    notify({ type: 'error', title: t('profile.couldntNickname'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    saving.value = 'idle'
+  }
+}
+
 async function message() {
   try {
     const c = await api.createChat([props.id])
@@ -57,7 +79,12 @@ async function message() {
           <div class="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
             <Avatar :user="avatarOf(person.user)" size="xl" decorative />
             <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <h1 tabindex="-1" class="text-2xl font-bold outline-none">{{ person.user.name }}</h1>
+              <h1 tabindex="-1" class="text-2xl font-bold outline-none">{{ displayName(person.user) }}</h1>
+              <p v-if="person.user.handle || nickname" class="text-sm text-ink/65">
+                <template v-if="person.user.handle">@{{ person.user.handle }}</template>
+                <template v-if="person.user.handle && nickname"> · </template>
+                <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
+              </p>
               <p class="text-sm text-ink/65">
                 {{ person.user.personal ? t('people.personal') : person.user.organisation }}
                 <template v-if="person.user.email"> · {{ person.user.email }}</template>
@@ -78,6 +105,9 @@ async function message() {
                 {{ person.follows.followed ? t('profile.isFollowing') : t('profile.follow') }}
               </Button>
               <Button v-if="person.canMessage" @click="message"><MessageCircle class="size-4" aria-hidden="true" /> {{ t('profile.message') }}</Button>
+              <Button variant="ghost" square :aria-label="nickname ? t('profile.changeNickname') : t('profile.setNickname')" @click="startNaming">
+                <Pencil class="size-4" aria-hidden="true" />
+              </Button>
             </div>
           </div>
         </Card>
@@ -90,6 +120,17 @@ async function message() {
             { value: 'short', label: t('titles.shorts') },
           ]"
         />
+ <Slideover v-model:open="naming" initial-focus="auto" :title="t('profile.nicknameFor', { name: person.user.name })">
+          <template #body>
+            <form id="nickname" @submit.prevent="saveNickname()">
+              <Input v-model="draft" :label="t('profile.nickname')" :helper="t('profile.nicknameHelper')" :max-length="64" :placeholder="person.user.name" />
+            </form>
+          </template>
+          <template #footer>
+            <Button v-if="nickname" :disabled="saving === 'loading'" @click="saveNickname('')">{{ t('profile.removeNickname') }}</Button>
+            <Button type="submit" form="nickname" variant="primary" :status="saving">{{ t('common.save') }}</Button>
+          </template>
+        </Slideover>
         <PostFeed :kind="tab" :author="id" :empty-title="isMe ? t('profile.youHaventPosted') : t('posts.nothingYet')" />
       </template>
     </AsyncState>
