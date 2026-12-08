@@ -1,85 +1,97 @@
 <script setup lang="ts">
-import { MessageSquare } from '@lucide/vue'
-import { Avatar, Button, Card, EmptyState, PageSection, SummaryList, Tabs } from '@thekestongroup/ui'
-import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
-import MediaTile from '../components/MediaTile.vue'
-import PostList from '../components/PostList.vue'
-import { account, avatarOf, count, person, posts, visibleVideos } from '../mock'
+// Someone's profile: who they are, following them, messaging them, and
+// their posts.
+import { MessageCircle, UserCheck, UserPlus } from '@lucide/vue'
+import { AsyncState, Avatar, Button, Card, Tabs, useNotifications } from '@thekestongroup/ui'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import PostFeed from '../components/PostFeed.vue'
+import { api, type Person, type PostKind } from '../lib/api'
+import { avatarOf, count, loadChats, me } from '../lib/session'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const props = defineProps<{ id: string }>()
-const p = computed(() => person(props.id))
-const work = computed(() => account.value === 'work')
-const theirs = computed(() => posts.filter((x) => x.author === props.id && x.account === account.value))
-const media = computed(() => theirs.value.filter((x) => x.media))
-const theirVideos = computed(() => visibleVideos().filter((v) => v.channel === props.id))
-const tab = ref('posts')
-const tabs = computed(() =>
-  work.value
-    ? [{ value: 'posts', label: 'Posts' }, { value: 'videos', label: 'Videos' }]
-    : [{ value: 'posts', label: 'Posts' }, { value: 'photos', label: 'Photos' }, { value: 'videos', label: 'Videos' }],
-)
-const following = ref(false)
+const router = useRouter()
+const { notify } = useNotifications()
+const person = ref<Person>()
+const loading = ref(true)
+const error = ref<string | null>(null)
+const tab = ref<PostKind>('post')
+const isMe = computed(() => props.id === me.value?.user.id)
+
+async function load() {
+  error.value = null
+  try {
+    person.value = await api.person(props.id)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(load)
+
+async function follow() {
+  if (!person.value) return
+  person.value.follows = await api.follow(props.id, !person.value.follows.followed)
+}
+
+async function message() {
+  try {
+    const c = await api.createChat([props.id])
+    await loadChats()
+    void router.push(`/messages/${c.id}`)
+  } catch (e) {
+    notify({ type: 'error', title: t('profile.couldntChat'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
 </script>
 
 <template>
-  <div>
-    <PageSection padding="sm" width="wide" as="div">
-      <Card padding="none" class="overflow-hidden">
-        <div :class="['h-28 bg-linear-to-br', p.tone]" />
-        <div class="flex flex-wrap items-end gap-4 px-5 pb-5">
-          <Avatar :user="avatarOf(p.id)" size="xl" decorative class="-mt-10 ring-4 ring-surface" />
-          <div class="flex min-w-0 flex-1 flex-col gap-1 pt-3">
-            <h1 class="text-2xl font-bold">{{ p.name }}</h1>
-            <p class="text-ink/65">{{ work ? `${p.role} · ${p.team}` : `@${p.handle}` }}</p>
+  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
+    <AsyncState :loading="loading" :error="error" retryable @retry="load">
+      <template v-if="person">
+        <Card padding="md">
+          <div class="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
+            <Avatar :user="avatarOf(person.user)" size="xl" decorative />
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <h1 tabindex="-1" class="text-2xl font-bold outline-none">{{ person.user.name }}</h1>
+              <p class="text-sm text-ink/65">
+                {{ person.user.personal ? t('people.personal') : person.user.organisation }}
+                <template v-if="person.user.email"> · {{ person.user.email }}</template>
+              </p>
+              <p class="text-sm">
+                <i18n-t keypath="profile.followers" :plural="person.follows.followers" scope="global">
+                  <template #n><span class="font-bold">{{ count(person.follows.followers) }}</span></template>
+                </i18n-t>
+                ·
+                <i18n-t keypath="profile.following" scope="global">
+                  <template #n><span class="font-bold">{{ count(person.follows.following) }}</span></template>
+                </i18n-t>
+              </p>
+            </div>
+            <div v-if="!isMe" class="flex gap-2">
+              <Button :variant="person.follows.followed ? 'basic' : 'primary'" @click="follow">
+                <component :is="person.follows.followed ? UserCheck : UserPlus" class="size-4" aria-hidden="true" />
+                {{ person.follows.followed ? t('profile.isFollowing') : t('profile.follow') }}
+              </Button>
+              <Button v-if="person.canMessage" @click="message"><MessageCircle class="size-4" aria-hidden="true" /> {{ t('profile.message') }}</Button>
+            </div>
           </div>
-          <div class="flex gap-2">
-            <Button v-if="p.id === 'me'">Edit profile</Button>
-            <template v-else>
-              <Button v-if="!work" :variant="following ? 'basic' : 'primary'" @click="following = !following">{{ following ? 'Following' : 'Follow' }}</Button>
-              <Button :variant="work ? 'primary' : 'basic'" :as="RouterLink" to="/messages"><MessageSquare class="size-4" aria-hidden="true" /> Message</Button>
-            </template>
-          </div>
-        </div>
-        <div class="flex flex-col gap-3 border-t border-ink/10 px-5 py-4">
-          <p class="max-w-prose">{{ p.about }}</p>
-          <p v-if="!work && p.followers !== undefined" class="flex gap-4 text-sm">
-            <span><b>{{ count(p.followers) }}</b> followers</span><span><b>{{ count(p.following ?? 0) }}</b> following</span>
-          </p>
-        </div>
-      </Card>
-    </PageSection>
-    <PageSection padding="sm" width="wide" as="div">
-      <div :class="['grid gap-6', work && 'lg:grid-cols-[18rem_minmax(0,1fr)]']">
-        <Card v-if="work" title="About" :heading-level="2" padding="md" class="self-start">
-          <SummaryList :items="[{ label: 'Team', value: p.team ?? '' }, { label: 'Office', value: p.location ?? '' }]" />
         </Card>
-        <Tabs v-model="tab" :tabs="tabs" label="Profile">
-          <template #posts>
-            <div class="flex max-w-3xl flex-col gap-4 pt-4">
-              <EmptyState v-if="!theirs.length" title="No posts yet" />
-              <PostList v-else :posts="theirs" />
-            </div>
-          </template>
-          <template #photos>
-            <EmptyState v-if="!media.length" title="No photos yet" class="pt-4" />
-            <div v-else class="grid grid-cols-3 gap-1 pt-4">
-              <MediaTile v-for="m in media" :key="m.id" :media="m.media!" ratio="aspect-square" />
-            </div>
-          </template>
-          <template #videos>
-            <EmptyState v-if="!theirVideos.length" title="No videos yet" class="pt-4" />
-            <ul v-else class="grid gap-4 pt-4 sm:grid-cols-2 xl:grid-cols-3">
-              <li v-for="v in theirVideos" :key="v.id">
-                <RouterLink :to="`/watch/${v.id}`" class="group flex flex-col gap-2">
-                  <MediaTile :media="{ kind: 'video', tone: v.tone, duration: v.duration }" :label="v.title" />
-                  <span class="line-clamp-2 font-bold group-hover:underline">{{ v.title }}</span>
-                </RouterLink>
-              </li>
-            </ul>
-          </template>
-        </Tabs>
-      </div>
-    </PageSection>
+        <Tabs
+          v-model="tab"
+          :label="t('profile.theirPosts')"
+          :tabs="[
+            { value: 'post', label: t('profile.posts') },
+            { value: 'video', label: t('titles.videos') },
+            { value: 'short', label: t('titles.shorts') },
+          ]"
+        />
+        <PostFeed :kind="tab" :author="id" :empty-title="isMe ? t('profile.youHaventPosted') : t('posts.nothingYet')" />
+      </template>
+    </AsyncState>
   </div>
 </template>

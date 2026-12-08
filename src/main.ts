@@ -1,8 +1,5 @@
-import { createApp } from 'vue'
-import { createKestonI18n, initTheme } from '@thekestongroup/ui'
-import App from './App.vue'
-import { router } from './router'
-import './style.css'
+// Where Keston ID is comes from the server (/config.json) before anything
+// signs in: load it, then start the app.
+import { loadConfig } from './lib/config'
 
-initTheme()
-createApp(App).use(router).use(createKestonI18n()).mount('#app')
+void loadConfig().then(() => import('./app'))

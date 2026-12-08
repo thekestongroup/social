@@ -1,0 +1,145 @@
+name: Deploy
+
+# Manual only: Actions -> Deploy -> Run workflow, with branch `main` selected.
+# The first job fails unless the person running it is itsbenioo and the ref is
+# main. It then checks, builds the image, pushes it to ACR (tagged with the
+# commit SHA and latest) and deploys it to Azure Container Apps. The job
+# summary shows the live revision, image and URL.
+#
+# Needs these under Settings -> Secrets and variables -> Actions -> Variables
+# (none are secret; sign-in uses OIDC, so there is no stored key):
+#
+#   AZURE_CLIENT_ID        identity with federated credentials for this repo:
+#                          one for branch main (image push) and one for the
+#                          `production` environment (deploy)
+#   AZURE_TENANT_ID
+#   AZURE_SUBSCRIPTION_ID
+#   AZURE_RESOURCE_GROUP
+#   ACR_NAME               registry name, without .azurecr.io
+#   SOCIAL_APP_NAME         the Keston Social Container App
+#
+# The identity needs AcrPush on the registry and a role that can update
+# Container Apps on the resource group.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a second run waits rather than cancelling one in flight.
+concurrency:
+  group: deploy-social
+  cancel-in-progress: false
+
+env:
+  IMAGE: social
+
+jobs:
+  guard:
+    name: Owner only
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only itsbenioo may deploy, and only from main
+        env:
+          ACTOR: ${{ github.actor }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$ACTOR" != "itsbenioo" ] || [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Deploy is limited to itsbenioo on refs/heads/main (actor: $ACTOR, ref: $REF)"
+            exit 1
+          fi
+
+  check:
+    name: Checks
+    needs: guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install web dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web
+        working-directory: .
+        run: pnpm build
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: api/go.mod
+
+      - name: Go vet
+        working-directory: api
+        run: go vet ./...
+
+      - name: Go test
+        working-directory: api
+        run: go test ./...
+
+  publish:
+    name: Push image to ACR
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push to ACR
+        env:
+          ACR: ${{ vars.ACR_NAME }}
+        run: |
+          az acr login --name "$ACR"
+          REF="$ACR.azurecr.io/$IMAGE"
+          docker build --build-arg GITHUB_SHA="${{ github.sha }}" --tag "$REF:${{ github.sha }}" --tag "$REF:latest" .
+          docker push --all-tags "$REF"
+
+  deploy:
+    name: Deploy to Azure
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Update Keston Social
+        env:
+          RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+          APP: ${{ vars.SOCIAL_APP_NAME }}
+          IMAGE_REF: ${{ vars.ACR_NAME }}.azurecr.io/${{ env.IMAGE }}:${{ github.sha }}
+        run: |
+          az containerapp update --name "$APP" --resource-group "$RG" --image "$IMAGE_REF" --output none
+          FQDN=$(az containerapp show --name "$APP" --resource-group "$RG" --query properties.configuration.ingress.fqdn --output tsv)
+          REVISION=$(az containerapp show --name "$APP" --resource-group "$RG" --query properties.latestReadyRevisionName --output tsv)
+          echo "Deployed ${{ github.sha }} as revision $REVISION to https://$FQDN"
+          {
+            echo "### Deployed"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Image: \`$IMAGE_REF\`"
+            echo "- Revision: \`$REVISION\`"
+            echo "- URL: https://$FQDN"
+          } >> "$GITHUB_STEP_SUMMARY"

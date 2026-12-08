@@ -1,0 +1,144 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ── Posts: the feed, videos and Shorts ──────────────────────────────────
+
+type Post struct {
+	ID          string          `json:"id"`
+	Author      User            `json:"author"`
+	Kind        string          `json:"kind"` // post, video, short
+	Title       string          `json:"title,omitempty"`
+	Body        string          `json:"body"`
+	Attachments json.RawMessage `json:"attachments"`
+	Public      bool            `json:"public"`
+	ReplyTo     *string         `json:"replyTo,omitempty"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	Likes       int             `json:"likes"`
+	Liked       bool            `json:"liked"`
+	Replies     int             `json:"replies"`
+}
+
+// Viewer is who's looking: what they may see depends on their organisation.
+type Viewer struct {
+	UserID, OrganisationID string
+	// Their organisation lets them see public posts.
+	Public bool
+}
+
+// visible: posts from the viewer's organisation, and public ones if they may
+// see those. $1 is the viewer, $2 their organisation, $3 whether they see
+// public posts.
+const visible = `p.deleted_at IS NULL AND (p.organisation_id = $2 OR (p.public AND $3))`
+
+const postColumns = `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at,
+	(SELECT count(*) FROM post_likes l WHERE l.post_id = p.id),
+	EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
+	(SELECT count(*) FROM posts r WHERE r.reply_to = p.id AND r.deleted_at IS NULL),
+	u.id, u.organisation_id, u.name, u.picture, o.name, o.personal`
+
+func scanPosts(rows pgx.Rows, err error) ([]Post, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Post, error) {
+		var p Post
+		err := r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.Attachments, &p.Public, &p.ReplyTo, &p.CreatedAt,
+			&p.Likes, &p.Liked, &p.Replies, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Picture,
+			&p.Author.Organisation, &p.Author.Personal)
+		return p, err
+	})
+}
+
+// FeedQuery: which posts.
+type FeedQuery struct {
+	Kind string // post, video or short
+	// Following: only from people the viewer follows (and themselves).
+	Following bool
+	// Author: only theirs.
+	Author string
+	Before *time.Time
+	Limit  int
+}
+
+// Feed: posts the viewer may see, newest first (not replies).
+func (s *Store) Feed(ctx context.Context, v Viewer, q FeedQuery) ([]Post, error) {
+	where := visible + ` AND p.reply_to IS NULL AND p.kind = $4 AND ($5::timestamptz IS NULL OR p.created_at < $5)`
+	args := []any{v.UserID, v.OrganisationID, v.Public, q.Kind, q.Before, q.Limit}
+	if q.Following {
+		where += ` AND (p.author_id = $1 OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))`
+	}
+	if q.Author != "" {
+		args = append(args, q.Author)
+		where += fmt.Sprintf(` AND p.author_id = $%d`, len(args))
+	}
+	return scanPosts(s.DB.Query(ctx, `SELECT `+postColumns+` FROM posts p
+		JOIN users u ON u.id = p.author_id JOIN organisations o ON o.id = u.organisation_id
+		WHERE `+where+` ORDER BY p.created_at DESC LIMIT $6`, args...))
+}
+
+// Post, if the viewer may see it.
+func (s *Store) Post(ctx context.Context, v Viewer, id string) (*Post, error) {
+	list, err := scanPosts(s.DB.Query(ctx, `SELECT `+postColumns+` FROM posts p
+		JOIN users u ON u.id = p.author_id JOIN organisations o ON o.id = u.organisation_id
+		WHERE `+visible+` AND p.id = $4`, v.UserID, v.OrganisationID, v.Public, id))
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, ErrNotFound
+	}
+	return &list[0], nil
+}
+
+// Replies to a post the viewer may see, oldest first.
+func (s *Store) Replies(ctx context.Context, v Viewer, id string) ([]Post, error) {
+	return scanPosts(s.DB.Query(ctx, `SELECT `+postColumns+` FROM posts p
+		JOIN users u ON u.id = p.author_id JOIN organisations o ON o.id = u.organisation_id
+		WHERE `+visible+` AND p.reply_to = $4 ORDER BY p.created_at LIMIT 500`, v.UserID, v.OrganisationID, v.Public, id))
+}
+
+type NewPost struct {
+	AuthorID, OrganisationID, Kind, Title, Body string
+	Attachments                                 json.RawMessage
+	Public                                      bool
+	ReplyTo                                     *string
+}
+
+func (s *Store) CreatePost(ctx context.Context, p NewPost) (string, error) {
+	var id string
+	err := s.DB.QueryRow(ctx, `INSERT INTO posts (author_id, organisation_id, kind, title, body, attachments, public, reply_to)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, p.AuthorID, p.OrganisationID, p.Kind, p.Title, p.Body,
+		p.Attachments, p.Public, p.ReplyTo).Scan(&id)
+	return id, err
+}
+
+// PostAuthor: who wrote it, and their organisation.
+func (s *Store) PostAuthor(ctx context.Context, id string) (author, org string, err error) {
+	err = s.DB.QueryRow(ctx, `SELECT author_id, organisation_id FROM posts WHERE id = $1 AND deleted_at IS NULL`, id).
+		Scan(&author, &org)
+	return author, org, notFound(err)
+}
+
+func (s *Store) DeletePost(ctx context.Context, id string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE posts SET deleted_at = now() WHERE id = $1`, id)
+	return err
+}
+
+func (s *Store) Like(ctx context.Context, postID, userID string, on bool) error {
+	var err error
+	if on {
+		_, err = s.DB.Exec(ctx, `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+			postID, userID)
+	} else {
+		_, err = s.DB.Exec(ctx, `DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2`, postID, userID)
+	}
+	return err
+}

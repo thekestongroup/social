@@ -1,52 +1,263 @@
 <script setup lang="ts">
-import { MessageCircle, SquarePen } from '@lucide/vue'
-import { Avatar, AvatarGroup, Button, EmptyState } from '@thekestongroup/ui'
-import { computed, watch } from 'vue'
-import { RouterLink } from 'vue-router'
-import ChatThread from '../components/ChatThread.vue'
-import { account, avatarOf, conversations, person, type Conversation } from '../mock'
+// Messages: your chats (one-to-one and groups) on the left, the open one on
+// the right. New messages arrive live.
+import { ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
+import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, useNotifications } from '@thekestongroup/ui'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import Composer from '../components/Composer.vue'
+import MessageList from '../components/MessageList.vue'
+import PeoplePicker from '../components/PeoplePicker.vue'
+import { api, oldestFirst, type Attachment, type Chat, type Message, type User } from '../lib/api'
+import { onLive } from '../lib/live'
+import { avatarOf, chatName, chats, loadChats, me } from '../lib/session'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const props = defineProps<{ id?: string }>()
-const list = computed(() => conversations.filter((c) => c.account === account.value))
-const open = computed(() => list.value.find((c) => c.id === props.id))
-const name = (c: Conversation) => c.name ?? c.with.map((p) => person(p).name).join(', ')
-watch(open, (c) => c && (c.unread = 0), { immediate: true })
+const router = useRouter()
+const { notify } = useNotifications()
+
+const chat = computed<Chat | undefined>(() => chats.value.find((c) => c.id === props.id))
+const messages = ref<Message[]>([])
+const loading = ref(false)
+const hasMore = ref(false)
+const loadingMore = ref(false)
+const PAGE = 50
+
+async function open(id?: string) {
+  messages.value = []
+  if (!id) return
+  loading.value = true
+  try {
+    if (!chats.value.some((c) => c.id === id)) await loadChats()
+    const list = await api.chatMessages(id)
+    messages.value = oldestFirst(list)
+    hasMore.value = list.length === PAGE
+    await markRead(id)
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntOpen'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    loading.value = false
+  }
+}
+watch(() => props.id, open, { immediate: true })
+
+async function markRead(id: string) {
+  await api.readChat(id)
+  const c = chats.value.find((x) => x.id === id)
+  if (c) c.unread = 0
+}
+
+async function older() {
+  if (!props.id || !messages.value.length) return
+  loadingMore.value = true
+  try {
+    const list = await api.chatMessages(props.id, messages.value[0].createdAt)
+    messages.value = [...oldestFirst(list), ...messages.value]
+    hasMore.value = list.length === PAGE
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+async function send(body: string, attachments: Attachment[]) {
+  if (!props.id) return
+  const m = await api.sendToChat(props.id, body, attachments)
+  upsert(m)
+}
+
+function upsert(m: Message) {
+  const i = messages.value.findIndex((x) => x.id === m.id)
+  if (i >= 0) messages.value[i] = m
+  else messages.value = [...messages.value, m]
+}
+
+// Live: a message here (new, edited or deleted) is fetched and shown.
+let stop: (() => void) | undefined
+onMounted(() => {
+  stop = onLive(async (e) => {
+    if (e.type !== 'message' || !e.chatId || e.chatId !== props.id || !e.messageId) return
+    try {
+      upsert(await api.message(e.messageId))
+      if (document.visibilityState === 'visible') void markRead(e.chatId)
+    } catch {
+      // Gone (we left the chat?): nothing to show.
+    }
+  })
+})
+onBeforeUnmount(() => stop?.())
+
+// ── New chat or group ───────────────────────────────────────────────────
+const starting = ref(false)
+const picked = ref<User[]>([])
+const groupName = ref('')
+const creating = ref<'idle' | 'loading'>('idle')
+async function start() {
+  creating.value = 'loading'
+  try {
+    const c = await api.createChat(
+      picked.value.map((u) => u.id),
+      picked.value.length > 1 ? groupName.value.trim() || picked.value.map((u) => u.name.split(' ')[0]).join(', ') : '',
+    )
+    await loadChats()
+    starting.value = false
+    picked.value = []
+    groupName.value = ''
+    void router.push(`/messages/${c.id}`)
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntStart'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    creating.value = 'idle'
+  }
+}
+
+// ── A group's settings ──────────────────────────────────────────────────
+const adding = ref(false)
+const addPicked = ref<User[]>([])
+async function addPeople() {
+  if (!props.id) return
+  try {
+    await api.addToChat(props.id, addPicked.value.map((u) => u.id))
+    await loadChats()
+    adding.value = false
+    addPicked.value = []
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntAdd'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+const renaming = ref(false)
+const newName = ref('')
+async function rename() {
+  if (!props.id) return
+  await api.renameChat(props.id, newName.value.trim())
+  await loadChats()
+  renaming.value = false
+}
+async function leave() {
+  if (!props.id) return
+  await api.leaveChat(props.id)
+  await loadChats()
+  void router.push('/messages')
+}
+const chatActions = computed(() =>
+  chat.value?.isGroup
+    ? [
+        { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => (adding.value = true) },
+        { label: t('chats.rename'), icon: Pencil, onSelect: () => ((newName.value = chat.value?.name ?? ''), (renaming.value = true)) },
+        { label: t('chats.leave'), icon: LogOut, onSelect: leave },
+      ]
+    : [],
+)
+const others = (c: Chat) => c.members.filter((m) => m.id !== me.value?.user.id)
+function preview(c: Chat) {
+  const m = c.last
+  if (!m) return t('chats.noMessages')
+  if (m.deleted) return t('chats.messageDeleted')
+  const a = m.attachments[0]
+  const text = m.body || (a?.kind === 'voice' ? t('attachments.voice') : a?.kind === 'gif' ? t('attachments.gif') : a?.kind === 'video' ? t('attachments.video') : t('attachments.picture'))
+  if (m.author?.id === me.value?.user.id) return t('chats.fromYou', { text })
+  if (c.isGroup && m.author) return t('chats.from', { name: m.author.name.split(' ')[0], text })
+  return text
+}
 </script>
 
 <template>
-  <div class="flex h-[calc(100dvh-3rem)]">
-    <nav :class="['flex w-full shrink-0 flex-col border-r border-ink/10 md:w-80', open && 'max-md:hidden']" aria-label="Conversations">
-      <div class="flex items-center justify-between p-4">
-        <h1 class="text-xl font-bold">Messages</h1>
-        <Button square variant="ghost" aria-label="New message"><SquarePen class="size-4" aria-hidden="true" /></Button>
+  <div class="flex h-[calc(100dvh-4rem)] min-h-0 w-full">
+    <!-- The list of chats -->
+    <aside :class="['flex w-full min-h-0 flex-col border-r border-ink/10 md:w-80 md:shrink-0', id && 'max-md:hidden']" :aria-label="t('chats.chats')">
+      <div class="flex items-center justify-between gap-2 p-4">
+        <h1 tabindex="-1" class="text-xl font-bold outline-none">{{ t('titles.messages') }}</h1>
+        <Button size="sm" variant="primary" @click="starting = true"><MessageCirclePlus class="size-4" aria-hidden="true" /> {{ t('chats.new') }}</Button>
       </div>
-      <ul class="flex flex-col gap-0.5 px-2">
-        <li v-for="c in list" :key="c.id">
+      <EmptyState v-if="!chats.length" size="sm" :icon="MessagesSquare" :title="t('chats.none')" :description="t('chats.noneDescription')" class="p-4" />
+      <ul v-else class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
+        <li v-for="c in chats" :key="c.id">
           <RouterLink
             :to="`/messages/${c.id}`"
             :aria-current="c.id === id ? 'page' : undefined"
-            :class="['flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', c.id === id && 'bg-selected']"
+            :class="['flex items-center gap-3 rounded-lg p-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', c.id === id && 'bg-hover']"
           >
-            <AvatarGroup v-if="c.with.length > 1" :users="c.with.map(avatarOf)" size="sm" :max="2" />
-            <Avatar v-else :user="avatarOf(c.with[0]!)" size="md" decorative />
-            <span class="flex min-w-0 flex-1 flex-col text-sm">
-              <span :class="['truncate', c.unread ? 'font-bold' : '']">{{ name(c) }}</span>
-              <span class="truncate text-ink/65">{{ c.messages.at(-1)?.body }}</span>
+            <AvatarGroup v-if="c.isGroup" :users="others(c).slice(0, 2).map(avatarOf)" size="sm" />
+            <Avatar v-else :user="avatarOf(others(c)[0])" size="md" decorative />
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="flex items-baseline justify-between gap-2">
+                <span :class="['truncate text-sm', c.unread ? 'font-bold' : 'font-medium']">{{ chatName(c) }}</span>
+                <RelativeTime :date="c.activeAt" class="shrink-0 text-xs text-ink/65" />
+              </span>
+              <span :class="['truncate text-xs', c.unread ? 'text-ink' : 'text-ink/65']">{{ preview(c) }}</span>
             </span>
-            <span v-if="c.unread" class="flex size-5 items-center justify-center rounded-full bg-accent text-xs font-bold text-accent-contrast">{{ c.unread }}<span class="sr-only"> unread</span></span>
+            <span v-if="c.unread" class="rounded-full bg-red-fg px-1.5 text-xs font-bold text-white">{{ c.unread }}<span class="sr-only"> {{ t('chats.unread') }}</span></span>
           </RouterLink>
         </li>
       </ul>
-    </nav>
-    <section v-if="open" class="flex min-w-0 flex-1 flex-col" :aria-label="name(open)">
-      <header class="flex items-center gap-3 border-b border-ink/10 p-4">
-        <RouterLink to="/messages" class="text-sm text-ink/65 hover:underline md:hidden">Back</RouterLink>
-        <h2 class="font-bold">{{ name(open) }}</h2>
-      </header>
-      <ChatThread :messages="open.messages" :placeholder="`Message ${name(open)}`" />
+    </aside>
+
+    <!-- The open chat -->
+    <section :class="['flex min-h-0 min-w-0 flex-1 flex-col', !id && 'max-md:hidden']" :aria-label="chat ? chatName(chat) : t('chats.chat')">
+      <template v-if="id && chat">
+        <header class="flex items-center gap-3 border-b border-ink/10 p-3">
+          <Button variant="ghost" size="sm" square class="md:hidden" :as="RouterLink" to="/messages" :aria-label="t('chats.back')"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
+          <Avatar v-if="!chat.isGroup" :user="avatarOf(others(chat)[0])" size="sm" decorative />
+          <div class="flex min-w-0 flex-1 flex-col">
+            <h2 class="truncate font-bold">
+              <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="hover:underline">{{ chatName(chat) }}</RouterLink>
+              <template v-else>{{ chatName(chat) }}</template>
+            </h2>
+            <p v-if="chat.isGroup" class="text-xs text-ink/65">{{ t('chats.people', chat.members.length) }}</p>
+          </div>
+          <Menu v-if="chatActions.length" :items="chatActions" :label="t('chats.settings')" size="sm" />
+        </header>
+        <div v-if="loading" class="flex flex-1 items-center justify-center"><Spinner :label="t('chats.loading')" /></div>
+        <MessageList
+          v-else
+          :messages="messages"
+          :has-more="hasMore"
+          :loading-more="loadingMore"
+          @older="older"
+          @changed="upsert"
+          @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
+        />
+        <div class="border-t border-ink/10 p-3">
+          <Composer :key="id" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" />
+        </div>
+      </template>
+      <div v-else class="flex flex-1 items-center justify-center p-6">
+        <EmptyState :icon="MessagesSquare" :title="t('chats.pick')" :description="t('chats.pickDescription')" />
+      </div>
     </section>
-    <div v-else class="flex flex-1 items-center justify-center max-md:hidden">
-      <EmptyState :icon="MessageCircle" title="Your messages" description="Choose a conversation, or start a new one." />
-    </div>
+
+    <Slideover v-model:open="starting" :title="t('chats.newChat')" :description="t('chats.newChatDescription')" :unsaved-changes="!!picked.length" @discard="picked = []">
+      <template #body>
+        <div class="flex flex-col gap-4">
+          <Input v-if="picked.length > 1" v-model="groupName" :label="t('chats.groupNameOptional')" :max-length="100" />
+          <PeoplePicker v-model="picked" />
+        </div>
+      </template>
+      <template #footer>
+        <Button variant="primary" :disabled="!picked.length" :status="creating" @click="start">
+          {{ picked.length > 1 ? t('chats.startGroup', { n: picked.length + 1 }) : t('chats.startChat') }}
+        </Button>
+      </template>
+    </Slideover>
+
+    <Slideover v-model:open="adding" :title="t('chats.addPeople')" :description="chat ? t('chats.addTo', { name: chatName(chat) }) : undefined">
+      <template #body>
+        <PeoplePicker v-model="addPicked" :exclude="chat?.members.map((m) => m.id)" />
+      </template>
+      <template #footer>
+        <Button variant="primary" :disabled="!addPicked.length" @click="addPeople">{{ t('chats.add', addPicked.length) }}</Button>
+      </template>
+    </Slideover>
+
+    <Slideover v-model:open="renaming" :title="t('chats.renameGroup')">
+      <template #body>
+        <form id="rename-chat" @submit.prevent="rename"><Input v-model="newName" :label="t('chats.groupName')" :max-length="100" /></form>
+      </template>
+      <template #footer>
+        <Button type="submit" form="rename-chat" variant="primary">{{ t('common.save') }}</Button>
+      </template>
+    </Slideover>
   </div>
 </template>

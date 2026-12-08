@@ -1,45 +1,105 @@
 <script setup lang="ts">
-import { Bookmark, Heart, MessageCircle, Music2, Share2 } from '@lucide/vue'
-import { Avatar, Button, EmptyState, PageSection } from '@thekestongroup/ui'
-import { Clapperboard } from '@lucide/vue'
-import { computed } from 'vue'
+// Shorts: short vertical videos, one screen each. The one in view plays.
+import { Clapperboard, Heart, MessageCircle, Upload } from '@lucide/vue'
+import { AsyncState, Avatar, Button, PageHeader } from '@thekestongroup/ui'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { account, avatarOf, count, person, policy, shorts } from '../mock'
+import UploadVideo from '../components/UploadVideo.vue'
+import { api, type Post } from '../lib/api'
+import { avatarOf, count } from '../lib/session'
+import { useI18n } from 'vue-i18n'
 
-const allowed = computed(() => account.value === 'personal' || policy.shorts)
+const { t } = useI18n()
+
+const shorts = ref<Post[]>([])
+const loading = ref(true)
+const error = ref<string | null>(null)
+const uploading = ref(false)
+const list = ref<HTMLElement>()
+let observer: IntersectionObserver | undefined
+
+async function load() {
+  loading.value = true
+  error.value = null
+  try {
+    shorts.value = await api.posts({ kind: 'short' })
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
+  }
+  await nextTick()
+  watchVideos()
+}
+
+// Play the Short that's in view; pause the rest.
+function watchVideos() {
+  observer?.disconnect()
+  observer = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const v = e.target as HTMLVideoElement
+        if (e.isIntersecting) void v.play().catch(() => {})
+        else v.pause()
+      }
+    },
+    { threshold: 0.6 },
+  )
+  list.value?.querySelectorAll('video').forEach((v) => observer!.observe(v))
+}
+onMounted(load)
+onBeforeUnmount(() => observer?.disconnect())
+
+async function like(p: Post) {
+  const on = !p.liked
+  Object.assign(p, await api.like(p.id, on))
+}
+
+async function posted(p: Post) {
+  shorts.value.unshift(p)
+  await nextTick()
+  watchVideos()
+}
 </script>
 
 <template>
-  <PageSection v-if="!allowed" padding="sm" as="div">
-    <EmptyState :icon="Clapperboard" title="Shorts are turned off" description="Example Ltd doesn’t allow Shorts. Switch to your personal account to watch them." />
-  </PageSection>
-  <!-- One Short per screen, scrolling snaps to the next. -->
-  <div v-else class="flex h-[calc(100dvh-3rem)] snap-y snap-mandatory flex-col items-center overflow-y-auto py-4">
-    <article v-for="s in shorts" :key="s.id" class="flex h-full shrink-0 snap-center items-end gap-3 py-2" :aria-label="`Short by ${person(s.author).name}`">
-      <div :class="['relative flex aspect-9/16 h-full max-h-[calc(100dvh-5rem)] flex-col justify-end overflow-hidden rounded-xl bg-linear-to-br p-4 text-white', s.tone]">
-        <div class="absolute inset-0 bg-linear-to-t from-black/60 via-transparent" />
-        <div class="relative flex flex-col gap-2">
-          <RouterLink :to="`/people/${s.author}`" class="flex items-center gap-2 font-bold hover:underline">
-            <Avatar :user="avatarOf(s.author)" size="sm" decorative /> @{{ person(s.author).handle }}
-          </RouterLink>
-          <p class="text-sm">{{ s.caption }}</p>
-          <p class="flex items-center gap-1.5 text-xs"><Music2 class="size-3.5" aria-hidden="true" /> {{ s.sound }}</p>
-        </div>
-      </div>
-      <div class="flex flex-col items-center gap-3 pb-2">
-        <div class="flex flex-col items-center gap-1 text-xs">
-          <Button square :aria-pressed="s.liked" :aria-label="`Like, ${count(s.likes)} likes`" :class="s.liked && 'text-accent-fg'" @click="s.liked = !s.liked; s.likes += s.liked ? 1 : -1">
-            <Heart class="size-5" :fill="s.liked ? 'currentColor' : 'none'" aria-hidden="true" />
-          </Button>
-          {{ count(s.likes) }}
-        </div>
-        <div class="flex flex-col items-center gap-1 text-xs">
-          <Button square :aria-label="`Comments, ${count(s.comments)}`"><MessageCircle class="size-5" aria-hidden="true" /></Button>
-          {{ count(s.comments) }}
-        </div>
-        <Button square aria-label="Save"><Bookmark class="size-5" aria-hidden="true" /></Button>
-        <Button square aria-label="Share"><Share2 class="size-5" aria-hidden="true" /></Button>
-      </div>
-    </article>
+  <div class="mx-auto flex w-full max-w-md flex-col gap-4 p-4 sm:p-6">
+    <PageHeader :title="t('titles.shorts')" :toolbar="[{ label: t('shorts.post'), icon: Upload, onSelect: () => (uploading = true) }]" />
+    <AsyncState
+      :loading="loading"
+      :error="error"
+      :empty="!shorts.length"
+      :empty-title="t('shorts.none')"
+      :empty-description="t('videos.postFirst')"
+      :empty-icon="Clapperboard"
+      retryable
+      @retry="load"
+    >
+      <ol ref="list" class="flex h-[calc(100dvh-12rem)] snap-y snap-mandatory flex-col gap-4 overflow-y-auto" :aria-label="t('titles.shorts')">
+        <li v-for="s in shorts" :key="s.id" class="relative aspect-9/16 h-full shrink-0 snap-start overflow-hidden rounded-xl bg-black">
+          <video :src="s.attachments[0]?.url" loop playsinline controls preload="metadata" class="size-full object-contain" />
+          <div class="pointer-events-none absolute inset-x-0 bottom-14 flex items-end gap-3 p-4 text-white">
+            <div class="pointer-events-auto flex min-w-0 flex-1 flex-col gap-1">
+              <RouterLink :to="`/directory/${s.author.id}`" class="flex items-center gap-2 font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">
+                <Avatar :user="avatarOf(s.author)" size="xs" decorative />
+                {{ s.author.name }}
+              </RouterLink>
+              <p v-if="s.body" class="line-clamp-3 text-sm">{{ s.body }}</p>
+            </div>
+            <div class="pointer-events-auto flex flex-col items-center gap-2">
+              <Button variant="ghost" size="sm" square class="text-white" :aria-pressed="s.liked" :aria-label="t('shorts.like', { n: s.likes })" @click="like(s)">
+                <Heart class="size-5" :fill="s.liked ? 'currentColor' : 'none'" aria-hidden="true" />
+              </Button>
+              <span class="text-xs">{{ count(s.likes) }}</span>
+              <Button variant="ghost" size="sm" square class="text-white" :as="RouterLink" :to="`/posts/${s.id}`" :aria-label="t('shorts.replies', { n: s.replies })">
+                <MessageCircle class="size-5" aria-hidden="true" />
+              </Button>
+              <span class="text-xs">{{ count(s.replies) }}</span>
+            </div>
+          </div>
+        </li>
+      </ol>
+    </AsyncState>
+    <UploadVideo v-model:open="uploading" kind="short" @posted="posted" />
   </div>
 </template>

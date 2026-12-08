@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "@thekestongroup/ui/theme.css";
 
-/* Keston Social's accent: a placeholder until it has a logo. */
+/* Keston Social's accent: the orange of its logo (public/brand). */
 :root {
   --color-accent: light-dark(#c2410c, #d9531e);
   --color-accent-contrast: #ffffff;

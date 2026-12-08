@@ -1,99 +1,116 @@
 <script setup lang="ts">
-import { Bookmark, BookmarkCheck, Flag, Heart, Link2, MessageCircle, Megaphone, Pin, Repeat2 } from '@lucide/vue'
-import { Avatar, Badge, Button, Card, Menu, Progress, RelativeTime, useNotifications } from '@thekestongroup/ui'
-import { computed } from 'vue'
+// A post in the feed (or a video or Short): who, when, what, and likes and
+// replies.
+import { Globe, Heart, Link2, MessageCircle, Trash2, Users } from '@lucide/vue'
+import { Avatar, Button, Card, ConfirmDialog, Menu, RelativeTime, Tooltip, useNotifications } from '@thekestongroup/ui'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { account, avatarOf, count, person, space, type Post } from '../mock'
-import MediaTile from './MediaTile.vue'
+import { api, type Post } from '../lib/api'
+import { avatarOf, count, me } from '../lib/session'
+import Attachments from './Attachments.vue'
+import { useI18n } from 'vue-i18n'
 
-const props = defineProps<{ post: Post; hideSpace?: boolean }>()
-const emit = defineEmits<{ comments: [] }>()
+const { t } = useI18n()
+
+const props = defineProps<{ post: Post; /** Shown on its own page: no link to itself. */ standalone?: boolean }>()
+const emit = defineEmits<{ deleted: [id: string] }>()
 const { notify } = useNotifications()
 
-const author = computed(() => person(props.post.author))
-const where = computed(() => (props.post.space ? space(props.post.space) : undefined))
+const mine = computed(() => props.post.author.id === me.value?.user.id)
+const outsider = computed(() => !props.post.author.personal && props.post.author.organisationId !== me.value?.organisation.id)
 
-function like() {
-  props.post.liked = !props.post.liked
-  props.post.likes += props.post.liked ? 1 : -1
+async function like() {
+  const p = props.post
+  const on = !p.liked
+  p.liked = on
+  p.likes += on ? 1 : -1
+  try {
+    Object.assign(p, await api.like(p.id, on))
+  } catch {
+    p.liked = !on
+    p.likes += on ? -1 : 1
+  }
 }
-function save() {
-  props.post.saved = !props.post.saved
-  notify({ type: 'success', title: props.post.saved ? 'Saved' : 'Removed from Saved', compact: true })
-}
-function markRead() {
-  const a = props.post.announcement!
-  a.readByMe = true
-  a.read += 1
+
+const confirming = ref(false)
+const deleting = ref<'idle' | 'loading'>('idle')
+async function remove() {
+  deleting.value = 'loading'
+  try {
+    await api.deletePost(props.post.id)
+    emit('deleted', props.post.id)
+    notify({ type: 'success', title: t('common.deleted'), compact: true })
+  } catch (e) {
+    notify({ type: 'error', title: t('common.couldntDelete'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    deleting.value = 'idle'
+    confirming.value = false
+  }
 }
 
 const more = computed(() => [
-  { label: props.post.saved ? 'Remove from Saved' : 'Save', icon: Bookmark, onSelect: save },
-  { label: 'Copy link', icon: Link2, onSelect: () => notify({ type: 'success', title: 'Link copied', compact: true }) },
   {
-    label: 'Report',
-    icon: Flag,
-    onSelect: () =>
-      notify({ title: 'Thanks for telling us', description: account.value === 'work' ? 'Your organisation’s admins will look at it.' : 'Our moderators will look at it.' }),
+    label: t('posts.copyLink'),
+    icon: Link2,
+    onSelect: async () => {
+      await navigator.clipboard.writeText(`${location.origin}/posts/${props.post.id}`)
+      notify({ type: 'success', title: t('posts.linkCopied'), compact: true })
+    },
   },
+  ...(mine.value ? [{ label: t('common.delete'), icon: Trash2, onSelect: () => (confirming.value = true) }] : []),
 ])
 </script>
 
 <template>
   <Card as="article" padding="md">
-    <div class="flex flex-col gap-4">
-      <div v-if="post.pinned" class="-mb-1 flex items-center gap-1.5 text-xs text-ink/65"><Pin class="size-3.5" aria-hidden="true" /> Pinned</div>
+    <div class="flex flex-col gap-3">
       <header class="flex items-start gap-3">
-        <Avatar :user="avatarOf(post.author)" size="md" profile />
+        <RouterLink :to="`/directory/${post.author.id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus">
+          <Avatar :user="avatarOf(post.author)" size="md" decorative />
+          <span class="sr-only">{{ post.author.name }}</span>
+        </RouterLink>
         <div class="flex min-w-0 flex-1 flex-col">
           <p class="flex flex-wrap items-baseline gap-x-1.5">
-            <RouterLink :to="`/people/${author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ author.name }}</RouterLink>
-            <span class="text-sm text-ink/65">{{ author.role ?? `@${author.handle}` }}</span>
+            <RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ post.author.name }}</RouterLink>
+            <span v-if="outsider" class="text-sm text-ink/65">{{ post.author.organisation }}</span>
           </p>
-          <p class="text-sm text-ink/65">
-            <template v-if="!hideSpace && where">
-              <RouterLink :to="`/spaces/${where.id}`" class="hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ where.name }}</RouterLink>
-              ·
-            </template>
-            <RelativeTime :date="post.at" />
+          <p class="flex items-center gap-1.5 text-sm text-ink/65">
+            <RouterLink v-if="!standalone" :to="`/posts/${post.id}`" class="hover:underline focus-visible:outline-2 focus-visible:outline-focus">
+              <RelativeTime :date="post.createdAt" />
+            </RouterLink>
+            <RelativeTime v-else :date="post.createdAt" />
+            <Tooltip :text="post.public ? t('posts.publicHint') : t('posts.organisationHint', { organisation: me?.organisation.name ?? '' })">
+              <component :is="post.public ? Globe : Users" class="size-3.5" :aria-label="post.public ? t('home.public') : t('posts.organisationOnly')" />
+            </Tooltip>
           </p>
         </div>
-        <Button v-if="account === 'personal' && post.author !== 'me' && !post.following" size="sm" @click="post.following = true">Follow</Button>
-        <Menu :items="more" label="More for this post" size="sm" />
+        <Menu :items="more" :label="t('posts.more')" size="sm" />
       </header>
 
-      <div v-if="post.announcement" class="flex flex-col gap-1">
-        <Badge color="primary" size="sm" class="self-start"><Megaphone class="size-3" aria-hidden="true" /> Announcement</Badge>
-        <h3 class="text-lg font-bold">{{ post.announcement.title }}</h3>
-      </div>
-      <p class="whitespace-pre-line">{{ post.body }}</p>
-      <MediaTile v-if="post.media" :media="post.media" :ratio="post.media.kind === 'photo' ? 'aspect-4/3' : 'aspect-video'" />
-
-      <div v-if="post.announcement" class="flex flex-wrap items-center gap-3 rounded-lg bg-surface-muted p-3">
-        <div class="flex min-w-48 flex-1 flex-col gap-1.5">
-          <Progress :value="post.announcement.read" :max="post.announcement.ofTotal" label="Read by" />
-          <span class="text-xs text-ink/65">Read by {{ post.announcement.read }} of {{ post.announcement.ofTotal }}</span>
-        </div>
-        <Button v-if="!post.announcement.readByMe" size="sm" variant="primary" @click="markRead">I’ve read this</Button>
-        <span v-else class="text-sm text-ink/65">You’ve read this</span>
-      </div>
+      <h2 v-if="post.title" class="text-lg font-bold">{{ post.title }}</h2>
+      <p v-if="post.body" class="break-words whitespace-pre-wrap">{{ post.body }}</p>
+      <Attachments :items="post.attachments" />
 
       <footer class="-mx-2 -mb-2 flex items-center gap-1 border-t border-ink/10 pt-2">
-        <Button variant="ghost" size="sm" :aria-pressed="post.liked" :class="post.liked && 'text-accent-fg'" @click="like">
+        <Button variant="ghost" size="sm" :aria-pressed="post.liked" :class="post.liked && 'text-red-fg'" @click="like">
           <Heart class="size-4" :fill="post.liked ? 'currentColor' : 'none'" aria-hidden="true" />
-          {{ count(post.likes) }} <span class="sr-only">likes</span>
+          {{ count(post.likes) }} <span class="sr-only">{{ t('posts.likes', post.likes) }}</span>
         </Button>
-        <Button variant="ghost" size="sm" @click="emit('comments')">
+        <Button v-if="!standalone" variant="ghost" size="sm" :as="RouterLink" :to="`/posts/${post.id}`">
           <MessageCircle class="size-4" aria-hidden="true" />
-          {{ post.comments.length || '' }} {{ post.comments.length === 1 ? 'comment' : 'comments' }}
-        </Button>
-        <Button v-if="account === 'personal'" variant="ghost" size="sm" @click="notify({ type: 'success', title: 'Shared to your followers', compact: true })">
-          <Repeat2 class="size-4" aria-hidden="true" /> Share
-        </Button>
-        <Button variant="ghost" size="sm" square class="ml-auto" :aria-label="post.saved ? 'Remove from Saved' : 'Save'" :aria-pressed="post.saved" @click="save">
-          <component :is="post.saved ? BookmarkCheck : Bookmark" class="size-4" aria-hidden="true" />
+          <template v-if="post.replies">{{ t('posts.replyCount', { n: count(post.replies) }, post.replies) }}</template>
+          <template v-else>{{ t('posts.reply') }}</template>
         </Button>
       </footer>
     </div>
+    <ConfirmDialog
+      v-model:open="confirming"
+      :title="t('posts.deleteTitle')"
+      :description="t('posts.deleteDescription')"
+      :confirm-label="t('common.delete')"
+      danger
+      :status="deleting"
+      @confirm="remove"
+    />
   </Card>
 </template>

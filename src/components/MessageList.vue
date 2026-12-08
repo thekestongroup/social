@@ -1,0 +1,153 @@
+<script setup lang="ts">
+// Messages in a chat or a channel, oldest at the top. The list stays at the
+// bottom as messages arrive, unless you've scrolled up to read.
+import { Pencil, Trash2 } from '@lucide/vue'
+import { Avatar, Button, ConfirmDialog, Input, Menu, RelativeTime, useNotifications } from '@thekestongroup/ui'
+import { nextTick, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import { api, type Message } from '../lib/api'
+import { avatarOf, me } from '../lib/session'
+import Attachments from './Attachments.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
+const props = defineProps<{
+  messages: Message[]
+  /** They run the server: they can delete anyone's messages. */
+  moderator?: boolean
+  hasMore?: boolean
+  loadingMore?: boolean
+}>()
+const emit = defineEmits<{ older: []; changed: [m: Message]; removed: [id: string] }>()
+const { notify } = useNotifications()
+const list = ref<HTMLElement>()
+
+let atBottom = true
+function scrolled() {
+  const el = list.value
+  if (el) atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+}
+function toBottom(force = false) {
+  void nextTick(() => {
+    if (list.value && (force || atBottom)) list.value.scrollTop = list.value.scrollHeight
+  })
+}
+watch(
+  () => props.messages.at(-1)?.id,
+  (_, old) => toBottom(!old || props.messages.at(-1)?.author?.id === me.value?.user.id),
+  { immediate: true },
+)
+defineExpose({ toBottom })
+
+const editing = ref<string>()
+/** Whether it's too late to edit this one (their organisation sets how long). */
+function tooOld(m: Message) {
+  const window = me.value?.can.editWindow ?? 0
+  return window > 0 && Date.now() - new Date(m.createdAt).getTime() > window * 1000
+}
+const draft = ref('')
+function edit(m: Message) {
+  editing.value = m.id
+  draft.value = m.body
+}
+async function saveEdit(m: Message) {
+  try {
+    emit('changed', await api.editMessage(m.id, draft.value))
+    editing.value = undefined
+  } catch (e) {
+    notify({ type: 'error', title: t('messages.couldntEdit'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+const deleting = ref<Message>()
+const removing = ref<'idle' | 'loading'>('idle')
+async function remove() {
+  const m = deleting.value
+  if (!m) return
+  removing.value = 'loading'
+  try {
+    await api.deleteMessage(m.id)
+    emit('removed', m.id)
+  } catch (e) {
+    notify({ type: 'error', title: t('common.couldntDelete'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    removing.value = 'idle'
+    deleting.value = undefined
+  }
+}
+
+function actions(m: Message) {
+  const mine = m.author?.id === me.value?.user.id
+  const items = []
+  // Edit, if their organisation lets them; turned off once it's too late.
+  if (mine && !m.deleted && me.value?.can.edit) {
+    const old = tooOld(m)
+    items.push({ label: t('messages.edit'), icon: Pencil, disabled: old, hint: old ? t('messages.tooOld') : undefined, onSelect: () => edit(m) })
+  }
+  if ((mine || props.moderator) && !m.deleted) items.push({ label: t('common.delete'), icon: Trash2, onSelect: () => (deleting.value = m) })
+  return items
+}
+
+// A new day, or more than a few minutes since: show who and when again.
+function startsGroup(i: number) {
+  const m = props.messages[i]
+  const prev = props.messages[i - 1]
+  return !prev || prev.author?.id !== m.author?.id || Date.parse(m.createdAt) - Date.parse(prev.createdAt) > 5 * 60_000
+}
+</script>
+
+<template>
+  <ol ref="list" class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-4 sm:px-4" :aria-label="t('titles.messages')" @scroll="scrolled">
+    <li v-if="hasMore" class="flex justify-center pb-3">
+      <Button size="sm" :status="loadingMore ? 'loading' : 'idle'" @click="emit('older')">{{ t('messages.older') }}</Button>
+    </li>
+    <li
+      v-for="(m, i) in messages"
+      :key="m.id"
+      :class="['group flex gap-3 rounded-lg px-2 hover:bg-hover', startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5']"
+    >
+      <div class="w-8 shrink-0">
+        <RouterLink v-if="startsGroup(i) && m.author" :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
+          <Avatar :user="avatarOf(m.author)" size="sm" decorative />
+          <span class="sr-only">{{ m.author.name }}</span>
+        </RouterLink>
+        <Avatar v-else-if="startsGroup(i)" :user="avatarOf(null)" size="sm" decorative />
+      </div>
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <p v-if="startsGroup(i)" class="text-sm">
+          <span class="font-bold">{{ m.author?.name ?? t('people.deleted') }}</span>
+          <span v-if="m.author && !m.author.personal && m.author.organisationId !== me?.organisation.id" class="text-ink/65"> · {{ m.author.organisation }}</span>
+          <RelativeTime :date="m.createdAt" class="ml-1.5 text-xs text-ink/65" />
+        </p>
+        <p v-if="m.deleted" class="text-sm text-ink/65 italic">{{ t('messages.wasDeleted') }}</p>
+        <form v-else-if="editing === m.id" class="flex gap-2" @submit.prevent="saveEdit(m)">
+          <Input v-model="draft" :label="t('messages.editLabel')" hide-label class="flex-1" @keydown.esc="editing = undefined" />
+          <Button size="sm" type="button" @click="editing = undefined">{{ t('common.cancel') }}</Button>
+          <Button size="sm" variant="primary" type="submit">{{ t('common.save') }}</Button>
+        </form>
+        <template v-else>
+          <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap">{{ m.body }}<span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
+          <Attachments :items="m.attachments" compact />
+        </template>
+      </div>
+      <Menu
+        v-if="actions(m).length && editing !== m.id"
+        :items="actions(m)"
+        :label="t('messages.more')"
+        size="sm"
+        class="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+      />
+    </li>
+  </ol>
+  <ConfirmDialog
+    :open="!!deleting"
+    :title="t('messages.deleteTitle')"
+    :description="t('messages.deleteDescription')"
+    :confirm-label="t('common.delete')"
+    danger
+    :status="removing"
+    @confirm="remove"
+    @update:open="(o: boolean) => !o && (deleting = undefined)"
+  />
+</template>

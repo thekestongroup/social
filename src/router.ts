@@ -1,26 +1,58 @@
+import { nextTick } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
-import SocialLayout from './pages/SocialLayout.vue'
+import { t } from './i18n'
+import { currentUser, loginHint, parseLoginHint, signIn, userManager, withoutLoginHint } from './lib/auth'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** The page's title, as a key in src/locales (the tab shows "<title> – Keston Social"). */
+    title?: string
+    /** Signing in isn't needed (the sign-in callback). */
+    public?: boolean
+  }
+}
 
 export const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior: () => ({ top: 0 }),
   routes: [
+    { path: '/callback', component: () => import('./pages/Callback.vue'), meta: { public: true, title: 'titles.signingIn' } },
     {
       path: '/',
-      component: SocialLayout,
+      component: () => import('./pages/SocialLayout.vue'),
       children: [
-        { path: '', component: () => import('./pages/Feed.vue') },
-        { path: 'shorts', component: () => import('./pages/Shorts.vue') },
-        { path: 'watch', component: () => import('./pages/Watch.vue') },
-        { path: 'watch/:id', component: () => import('./pages/Video.vue'), props: true },
-        { path: 'messages/:id?', component: () => import('./pages/Messages.vue'), props: true },
-        { path: 'spaces', component: () => import('./pages/Spaces.vue') },
-        { path: 'spaces/:id/:channel?', component: () => import('./pages/Space.vue'), props: true },
-        { path: 'people', component: () => import('./pages/People.vue') },
-        { path: 'people/:id', component: () => import('./pages/Profile.vue'), props: true },
-        { path: 'organisation', component: () => import('./pages/Organisation.vue') },
-        { path: 'saved', component: () => import('./pages/Saved.vue') },
+        { path: '', component: () => import('./pages/Home.vue'), meta: { title: 'titles.home' } },
+        { path: 'posts/:id', component: () => import('./pages/PostPage.vue'), props: true, meta: { title: 'titles.post' } },
+        { path: 'shorts', component: () => import('./pages/Shorts.vue'), meta: { title: 'titles.shorts' } },
+        { path: 'videos', component: () => import('./pages/Videos.vue'), meta: { title: 'titles.videos' } },
+        { path: 'messages/:id?', component: () => import('./pages/Messages.vue'), props: true, meta: { title: 'titles.messages' } },
+        { path: 'servers', component: () => import('./pages/Servers.vue'), meta: { title: 'titles.servers' } },
+        { path: 'servers/:id/:channel?', component: () => import('./pages/ServerPage.vue'), props: true, meta: { title: 'titles.server' } },
+        { path: 'directory', component: () => import('./pages/Directory.vue'), meta: { title: 'titles.directory' } },
+        { path: 'directory/:id', component: () => import('./pages/Profile.vue'), props: true, meta: { title: 'titles.profile' } },
+        { path: ':rest(.*)*', component: () => import('./pages/NotFound.vue'), meta: { title: 'titles.notFound' } },
       ],
     },
   ],
+})
+
+// Everything but the callback needs signing in with Keston ID.
+router.beforeEach(async (to) => {
+  if (to.meta.public) return
+  const user = await currentUser()
+  // Sent here for a different account (?login_hint, e.g. from another Keston
+  // app's launcher): sign in again as that one.
+  const hint = loginHint(to.fullPath)
+  const wanted = hint ? parseLoginHint(hint) : undefined
+  if (!user || (wanted && wanted.email.toLowerCase() !== String(user.profile.email ?? '').toLowerCase())) {
+    if (user) await userManager.removeUser()
+    await signIn(to.fullPath)
+    return false
+  }
+  if (hint) return withoutLoginHint(to.fullPath)
+})
+
+router.afterEach((to, from) => {
+  document.title = to.meta.title ? t('titles.page', { page: t(to.meta.title) }) : t('app.name')
+  if (!from.matched.length) return
+  void nextTick(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }))
 })

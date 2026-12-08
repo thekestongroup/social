@@ -1,0 +1,467 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/thekestongroup/social/api/internal/media"
+	"github.com/thekestongroup/social/api/internal/store"
+)
+
+// ── Posts: the feed, videos and Shorts ──────────────────────────────────
+
+func (a *API) linkPosts(ps []store.Post) []store.Post {
+	for i := range ps {
+		ps[i].Attachments = a.withLinks(ps[i].Attachments)
+	}
+	return ps
+}
+
+// GET /api/posts?kind=post|video|short&following=1&author=<id>&before=<time>
+func (a *API) posts(w http.ResponseWriter, r *http.Request, c *caller) {
+	q := r.URL.Query()
+	kind := q.Get("kind")
+	if kind == "" {
+		kind = "post"
+	}
+	if kind != "post" && kind != "video" && kind != "short" {
+		invalid(w, "badRequest", "kind is post, video or short.")
+		return
+	}
+	list, err := a.st.Feed(r.Context(), c.viewer(), store.FeedQuery{Kind: kind, Following: q.Get("following") == "1",
+		Author: q.Get("author"), Before: before(r), Limit: limit(r, 20, 50)})
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.linkPosts(list))
+}
+
+func (a *API) createPost(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		Kind        string       `json:"kind"`
+		Title       string       `json:"title"`
+		Body        string       `json:"body"`
+		Attachments []attachment `json:"attachments"`
+		Public      bool         `json:"public"`
+		ReplyTo     *string      `json:"replyTo"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Kind == "" {
+		in.Kind = "post"
+	}
+	body, title := strings.TrimSpace(in.Body), strings.TrimSpace(in.Title)
+	if utf8.RuneCountInString(body) > 2000 {
+		invalid(w, "postTooLong", "Posts can be up to 2,000 characters.")
+		return
+	}
+	if utf8.RuneCountInString(title) > 150 {
+		invalid(w, "titleTooLong", "Titles can be up to 150 characters.")
+		return
+	}
+	att, err := a.checkAttachments(r.Context(), c.user.ID, in.Attachments)
+	if err != nil {
+		invalid(w, keyOf(err), err.Error())
+		return
+	}
+	var list []attachment
+	_ = json.Unmarshal(att, &list)
+	videos := 0
+	for _, at := range list {
+		if at.Kind == "video" {
+			videos++
+		}
+	}
+	switch in.Kind {
+	case "post":
+		if body == "" && len(list) == 0 {
+			invalid(w, "empty", "Write something or attach something.")
+			return
+		}
+	case "video", "short":
+		if videos != 1 || len(list) != 1 {
+			invalid(w, "oneVideo", "Add one video.")
+			return
+		}
+		if in.Kind == "video" && title == "" {
+			invalid(w, "videoTitle", "Give the video a title.")
+			return
+		}
+	default:
+		invalid(w, "badRequest", "kind is post, video or short.")
+		return
+	}
+
+	// Personal accounts' posts are public. An organisation's people post to
+	// the organisation, or to everyone if they may.
+	public := c.org.Personal || (in.Public && c.user.Abilities.Public)
+	if in.ReplyTo != nil {
+		parent, err := a.st.Post(r.Context(), c.viewer(), *in.ReplyTo)
+		if err != nil {
+			storeError(w, r, err)
+			return
+		}
+		if in.Kind != "post" {
+			invalid(w, "badRequest", "Replies are posts.")
+			return
+		}
+		// A reply is seen where its post is, as far as the replier may post.
+		public = parent.Public && c.user.Abilities.Public
+	}
+	id, err := a.st.CreatePost(r.Context(), store.NewPost{AuthorID: c.user.ID, OrganisationID: c.org.ID, Kind: in.Kind,
+		Title: title, Body: body, Attachments: att, Public: public, ReplyTo: in.ReplyTo})
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	p, err := a.st.Post(r.Context(), c.viewer(), id)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	p.Attachments = a.withLinks(p.Attachments)
+	writeJSON(w, http.StatusCreated, p)
+}
+
+func (a *API) post(w http.ResponseWriter, r *http.Request, c *caller) {
+	p, err := a.st.Post(r.Context(), c.viewer(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	replies, err := a.st.Replies(r.Context(), c.viewer(), p.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	p.Attachments = a.withLinks(p.Attachments)
+	writeJSON(w, http.StatusOK, map[string]any{"post": p, "replies": a.linkPosts(replies)})
+}
+
+func (a *API) deletePost(w http.ResponseWriter, r *http.Request, c *caller) {
+	author, _, err := a.st.PostAuthor(r.Context(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if author != c.user.ID {
+		forbidden(w, "deleteOwnPosts", "You can only delete your own posts.")
+		return
+	}
+	if err := a.st.DeletePost(r.Context(), r.PathValue("id")); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) like(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	p, err := a.st.Post(r.Context(), c.viewer(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if err := a.st.Like(r.Context(), p.ID, c.user.ID, in.On); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	p, err = a.st.Post(r.Context(), c.viewer(), p.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"likes": p.Likes, "liked": p.Liked})
+}
+
+// ── Uploads ─────────────────────────────────────────────────────────────
+
+// What may be uploaded, and how big. Requests through Cloudflare are capped
+// at 100 MB, so videos are kept under that.
+var uploadLimits = map[string]int64{"image": 15 << 20, "voice": 15 << 20, "video": 95 << 20}
+
+func allowedType(kind, ct string) bool {
+	switch kind {
+	case "image":
+		return ct == "image/jpeg" || ct == "image/png" || ct == "image/gif" || ct == "image/webp"
+	case "voice":
+		return ct == "audio/webm" || ct == "audio/ogg" || ct == "audio/mp4" || ct == "audio/mpeg" || ct == "audio/aac" ||
+			ct == "audio/x-m4a" || ct == "video/webm" // some browsers label recorded audio as video/webm
+	case "video":
+		return ct == "video/mp4" || ct == "video/webm" || ct == "video/quicktime"
+	}
+	return false
+}
+
+// POST /api/media?kind=image|voice|video&duration=<seconds>, with the file as
+// the body (its Content-Type the file's). Returns {id, url}.
+func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
+	kind := r.URL.Query().Get("kind")
+	max, ok := uploadLimits[kind]
+	if !ok {
+		invalid(w, "badRequest", "kind is image, voice or video.")
+		return
+	}
+	ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if !allowedType(kind, ct) {
+		invalid(w, "fileType", "That type of file isn't supported.")
+		return
+	}
+	if r.ContentLength > max {
+		problem(w, http.StatusRequestEntityTooLarge, "too_large", "fileTooBig", fmt.Sprintf("Files can be up to %d MB.", max>>20), map[string]any{"mb": max >> 20})
+		return
+	}
+	var duration *float32
+	if d, err := strconv.ParseFloat(r.URL.Query().Get("duration"), 32); err == nil && d > 0 && d < 24*3600 {
+		f := float32(d)
+		duration = &f
+	}
+	m := &store.Media{OwnerID: c.user.ID, Kind: kind, ContentType: ct, Duration: duration}
+	if err := a.st.CreateMedia(r.Context(), m); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	counted := &countingReader{r: http.MaxBytesReader(w, r.Body, max)}
+	if err := a.files.Put(r.Context(), m.ID, ct, counted); err != nil {
+		_ = a.st.DeleteMedia(r.Context(), m.ID)
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			problem(w, http.StatusRequestEntityTooLarge, "too_large", "fileTooBig", fmt.Sprintf("Files can be up to %d MB.", max>>20), map[string]any{"mb": max >> 20})
+			return
+		}
+		serverError(w, r, err)
+		return
+	}
+	if counted.n == 0 {
+		_ = a.st.DeleteMedia(r.Context(), m.ID)
+		invalid(w, "fileEmpty", "That file is empty.")
+		return
+	}
+	if _, err := a.st.DB.Exec(r.Context(), `UPDATE media SET size = $2 WHERE id = $1`, m.ID, counted.n); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": m.ID, "kind": kind, "contentType": ct, "url": a.signer.URL(m.ID)})
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// GET /media/<id>?e=…&s=…: a file, by its signed link. Supports ranges, so
+// videos and voice messages can be skipped through.
+func (a *API) serveMedia(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !a.signer.Valid(id, r.URL.Query()) {
+		http.Error(w, "This link has expired. Reload the page.", http.StatusForbidden)
+		return
+	}
+	m, err := a.st.Media(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", m.ContentType)
+	h.Set("Accept-Ranges", "bytes")
+	h.Set("Cache-Control", "private, max-age=86400")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Content-Disposition", "inline")
+
+	rng, partial := parseRange(r.Header.Get("Range"), m.Size)
+	if partial && rng == nil {
+		h.Set("Content-Range", fmt.Sprintf("bytes */%d", m.Size))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+	body, err := a.files.Get(r.Context(), m.ID, rng)
+	if err != nil {
+		if errors.Is(err, media.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		slog.Error("media", "id", id, "error", err)
+		http.Error(w, "Something went wrong.", http.StatusBadGateway)
+		return
+	}
+	defer body.Close()
+	if rng != nil {
+		h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", rng.Offset, rng.Offset+rng.Length-1, m.Size))
+		h.Set("Content-Length", strconv.FormatInt(rng.Length, 10))
+		w.WriteHeader(http.StatusPartialContent)
+	} else {
+		h.Set("Content-Length", strconv.FormatInt(m.Size, 10))
+	}
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, body)
+	}
+}
+
+// parseRange reads a single "bytes=a-b" range. partial: a range was asked
+// for (rng nil then means it can't be met).
+func parseRange(h string, size int64) (rng *media.Range, partial bool) {
+	spec, ok := strings.CutPrefix(h, "bytes=")
+	if !ok || strings.Contains(spec, ",") {
+		return nil, false
+	}
+	from, to, _ := strings.Cut(spec, "-")
+	var start, end int64
+	var err error
+	switch {
+	case from == "": // the last n bytes
+		n, err := strconv.ParseInt(to, 10, 64)
+		if err != nil || n <= 0 {
+			return nil, true
+		}
+		start, end = max(size-n, 0), size-1
+	default:
+		if start, err = strconv.ParseInt(from, 10, 64); err != nil {
+			return nil, true
+		}
+		end = size - 1
+		if to != "" {
+			if end, err = strconv.ParseInt(to, 10, 64); err != nil {
+				return nil, true
+			}
+			end = min(end, size-1)
+		}
+	}
+	if start < 0 || start > end || start >= size {
+		return nil, true
+	}
+	return &media.Range{Offset: start, Length: end - start + 1}, true
+}
+
+// ── GIFs (Giphy) ────────────────────────────────────────────────────────
+
+// gif is a GIF from Giphy, as the app picks it. The app searches Giphy
+// itself: Giphy requires searches from the browser, not proxied through us.
+type gif struct {
+	URL     string `json:"url"`
+	Preview string `json:"preview"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Title   string `json:"title"`
+}
+
+// GET /api/gifs/favourites: the caller's starred GIFs, newest first.
+func (a *API) gifFavourites(w http.ResponseWriter, r *http.Request, c *caller) {
+	list, err := a.st.GifFavourites(r.Context(), c.user.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	out := make([]gif, 0, len(list))
+	for _, g := range list {
+		out = append(out, gif{URL: g.URL, Preview: g.Preview, Width: g.Width, Height: g.Height, Title: g.Title})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// PUT /api/gifs/favourites {gif, on}: stars a GIF, or takes the star off.
+func (a *API) favouriteGif(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		Gif gif  `json:"gif"`
+		On  bool `json:"on"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	g := in.Gif
+	if !giphyURL(g.URL) || (g.Preview != "" && !giphyURL(g.Preview)) {
+		problem(w, http.StatusBadRequest, "invalid", "gifsFromGiphy", "GIFs come from Giphy.", nil)
+		return
+	}
+	if !in.On {
+		if err := a.st.UnfavouriteGif(r.Context(), c.user.ID, g.URL); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	ok, err := a.st.FavouriteGif(r.Context(), c.user.ID, store.GifFavourite{
+		URL: g.URL, Preview: g.Preview, Width: g.Width, Height: g.Height, Title: truncate(g.Title, 200),
+	})
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	if !ok {
+		problem(w, http.StatusConflict, "too_many", "tooManyFavourites",
+			fmt.Sprintf("You can have up to %d favourite GIFs. Take the star off some first.", store.MaxGifFavourites),
+			map[string]any{"max": store.MaxGifFavourites})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ── Live events ─────────────────────────────────────────────────────────
+
+// GET /api/events: a stream (Server-Sent Events) of what changes for the
+// caller while the app is open. The app reads it with fetch, so it can send
+// its token.
+func (a *API) events(w http.ResponseWriter, r *http.Request, c *caller) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		serverError(w, r, errors.New("streaming unsupported"))
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	events, cancel := a.hub.Subscribe(c.user.ID)
+	defer cancel()
+
+	// Tokens last 15 minutes: the app reconnects with a fresh one. Ending the
+	// stream when the token does makes sure it does.
+	expires := time.Until(c.claims.ExpiresAt())
+	end := time.NewTimer(max(expires, time.Second))
+	defer end.Stop()
+	ping := time.NewTicker(25 * time.Second)
+	defer ping.Stop()
+
+	fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-end.C:
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		case e := <-events:
+			e.To = nil
+			b, _ := json.Marshal(e)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, b)
+			flusher.Flush()
+		}
+	}
+}

@@ -1,0 +1,354 @@
+<script setup lang="ts">
+// A server: its channels on the left, the open channel's messages, and (for
+// its admins) its settings, channels and members.
+import { Hash, LogOut, Plus, Settings2, Trash2, UserPlus, Users } from '@lucide/vue'
+import {
+  AsyncState,
+  Avatar,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  InputTextArea,
+  Menu,
+  Slideover,
+  Spinner,
+  Switch,
+  useNotifications,
+} from '@thekestongroup/ui'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import Composer from '../components/Composer.vue'
+import MessageList from '../components/MessageList.vue'
+import PeoplePicker from '../components/PeoplePicker.vue'
+import { api, oldestFirst, type Attachment, type Message, type Server, type User } from '../lib/api'
+import { onLive } from '../lib/live'
+import { avatarOf, loadServers } from '../lib/session'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
+const props = defineProps<{ id: string; channel?: string }>()
+const router = useRouter()
+const { notify } = useNotifications()
+
+const server = ref<Server>()
+const loading = ref(true)
+const error = ref<string | null>(null)
+const admin = computed(() => server.value?.role === 'owner' || server.value?.role === 'admin')
+const current = computed(() => server.value?.channels?.find((c) => c.id === props.channel) ?? server.value?.channels?.[0])
+
+async function load() {
+  error.value = null
+  try {
+    server.value = await api.server(props.id)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(load)
+
+// ── The open channel ────────────────────────────────────────────────────
+const messages = ref<Message[]>([])
+const loadingMessages = ref(false)
+const hasMore = ref(false)
+const loadingMore = ref(false)
+const PAGE = 50
+
+async function openChannel(id?: string) {
+  messages.value = []
+  if (!id || !server.value?.role) return
+  loadingMessages.value = true
+  try {
+    const list = await api.channelMessages(id)
+    messages.value = oldestFirst(list)
+    hasMore.value = list.length === PAGE
+  } finally {
+    loadingMessages.value = false
+  }
+}
+watch(() => [current.value?.id, server.value?.role], () => openChannel(current.value?.id), { immediate: true })
+
+async function older() {
+  if (!current.value || !messages.value.length) return
+  loadingMore.value = true
+  try {
+    const list = await api.channelMessages(current.value.id, messages.value[0].createdAt)
+    messages.value = [...oldestFirst(list), ...messages.value]
+    hasMore.value = list.length === PAGE
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+function upsert(m: Message) {
+  const i = messages.value.findIndex((x) => x.id === m.id)
+  if (i >= 0) messages.value[i] = m
+  else messages.value = [...messages.value, m]
+}
+
+async function send(body: string, attachments: Attachment[]) {
+  if (current.value) upsert(await api.sendToChannel(current.value.id, body, attachments))
+}
+
+let stop: (() => void) | undefined
+onMounted(() => {
+  stop = onLive(async (e) => {
+    if (e.serverId !== props.id) return
+    if (e.type === 'server') return void load()
+    if (e.type === 'message' && e.channelId === current.value?.id && e.messageId) {
+      try {
+        upsert(await api.message(e.messageId))
+      } catch {
+        // Gone.
+      }
+    }
+  })
+})
+onBeforeUnmount(() => stop?.())
+
+// ── Joining and leaving ─────────────────────────────────────────────────
+async function join() {
+  server.value = await api.joinServer(props.id)
+  await loadServers()
+}
+const leaving = ref(false)
+async function leave() {
+  await api.leaveServer(props.id)
+  await loadServers()
+  void router.push('/servers')
+}
+
+// ── Settings (admins) ───────────────────────────────────────────────────
+const settingsOpen = ref(false)
+const form = ref({ name: '', description: '', open: false })
+function openSettings() {
+  if (!server.value) return
+  form.value = { name: server.value.name, description: server.value.description, open: server.value.open }
+  settingsOpen.value = true
+}
+async function saveSettings() {
+  try {
+    server.value = await api.updateServer(props.id, form.value)
+    await loadServers()
+    settingsOpen.value = false
+  } catch (e) {
+    notify({ type: 'error', title: t('common.couldntSave'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+const deleting = ref(false)
+async function deleteServer() {
+  await api.deleteServer(props.id)
+  await loadServers()
+  void router.push('/servers')
+}
+
+const newChannel = ref('')
+const addingChannel = ref(false)
+async function addChannel() {
+  try {
+    const c = await api.createChannel(props.id, newChannel.value)
+    await load()
+    addingChannel.value = false
+    newChannel.value = ''
+    void router.push(`/servers/${props.id}/${c.id}`)
+  } catch (e) {
+    notify({ type: 'error', title: t('server.couldntAddChannel'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+async function deleteChannel(id: string) {
+  try {
+    await api.deleteChannel(id)
+    await load()
+    void router.push(`/servers/${props.id}`)
+  } catch (e) {
+    notify({ type: 'error', title: t('server.couldntDeleteChannel'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+// ── Members ─────────────────────────────────────────────────────────────
+const membersOpen = ref(false)
+const members = ref<(User & { role: Server['role'] })[]>([])
+async function openMembers() {
+  membersOpen.value = true
+  members.value = await api.serverMembers(props.id)
+}
+const inviting = ref(false)
+const invite = ref<User[]>([])
+async function addMembers() {
+  try {
+    await api.addToServer(props.id, invite.value.map((u) => u.id))
+    invite.value = []
+    inviting.value = false
+    await load()
+    if (membersOpen.value) members.value = await api.serverMembers(props.id)
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntAdd'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+function memberActions(m: User & { role: Server['role'] }) {
+  if (!admin.value || m.role === 'owner') return []
+  const items: MenuItem[] = []
+  if (server.value?.role === 'owner')
+    items.push(
+      m.role === 'admin'
+        ? { label: t('server.makeMember'), onSelect: () => setRole(m, 'member') }
+        : { label: t('server.makeAdmin'), onSelect: () => setRole(m, 'admin') },
+    )
+  items.push({ label: t('server.remove'), icon: Trash2, onSelect: () => removeMember(m) })
+  return items
+}
+async function setRole(m: User & { role: Server['role'] }, role: 'admin' | 'member') {
+  await api.setServerRole(props.id, m.id, role)
+  m.role = role
+}
+async function removeMember(m: User) {
+  await api.removeFromServer(props.id, m.id)
+  members.value = members.value.filter((x) => x.id !== m.id)
+}
+
+interface MenuItem {
+  label: string
+  icon?: Component
+  onSelect: () => void
+}
+// On narrow screens the channels are in the menu too.
+const channelItems = computed<MenuItem[]>(() =>
+  (server.value?.channels ?? []).map((c) => ({ label: `#${c.name}`, icon: Hash, onSelect: () => void router.push(`/servers/${props.id}/${c.id}`) })),
+)
+const serverMenu = computed(() => {
+  const items: MenuItem[] = [{ label: t('server.members'), icon: Users, onSelect: () => void openMembers() }]
+  if (admin.value)
+    items.push(
+      { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => (inviting.value = true) },
+      { label: t('server.addChannel'), icon: Plus, onSelect: () => (addingChannel.value = true) },
+      { label: t('server.settings'), icon: Settings2, onSelect: openSettings },
+    )
+  if (server.value?.role === 'owner') items.push({ label: t('server.delete'), icon: Trash2, onSelect: () => (deleting.value = true) })
+  else if (server.value?.role) items.push({ label: t('server.leave'), icon: LogOut, onSelect: () => (leaving.value = true) })
+  return items
+})
+</script>
+
+<template>
+  <AsyncState :loading="loading" :error="error" retryable class="p-6" @retry="load">
+    <div v-if="server" class="flex h-[calc(100dvh-4rem)] min-h-0 w-full">
+      <aside class="flex w-56 shrink-0 flex-col border-r border-ink/10 max-md:hidden" :aria-label="t('server.channels')">
+        <div class="flex items-start justify-between gap-2 p-4">
+          <h1 tabindex="-1" class="min-w-0 truncate text-lg font-bold outline-none">{{ server.name }}</h1>
+          <Menu :items="serverMenu" :label="t('server.menu')" size="sm" />
+        </div>
+        <ul class="flex flex-col gap-0.5 px-2">
+          <li v-for="c in server.channels" :key="c.id" class="group flex items-center">
+            <RouterLink
+              :to="`/servers/${server.id}/${c.id}`"
+              :aria-current="c.id === current?.id ? 'page' : undefined"
+              :class="['flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', c.id === current?.id ? 'bg-hover font-bold' : 'text-ink/80']"
+            >
+              <Hash class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ c.name }}</span>
+            </RouterLink>
+            <Button
+              v-if="admin && (server.channels?.length ?? 0) > 1"
+              variant="ghost"
+              size="sm"
+              square
+              class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              :aria-label="t('server.deleteChannel', { name: c.name })"
+              @click="deleteChannel(c.id)"
+            >
+              <Trash2 class="size-3.5" aria-hidden="true" />
+            </Button>
+          </li>
+        </ul>
+      </aside>
+
+      <section class="flex min-h-0 min-w-0 flex-1 flex-col" :aria-label="current ? `#${current.name}` : server.name">
+        <header class="flex items-center gap-2 border-b border-ink/10 p-3">
+          <Hash class="size-5 text-ink/65" aria-hidden="true" />
+          <h2 class="min-w-0 flex-1 truncate font-bold">{{ current?.name }}</h2>
+          <span class="text-xs text-ink/65 max-sm:hidden">{{ t('servers.members', server.members) }}</span>
+          <Menu class="md:hidden" :items="[...channelItems, ...serverMenu]" :label="t('server.channelsAndMenu')" size="sm" />
+        </header>
+        <div v-if="!server.role" class="flex flex-1 items-center justify-center p-6">
+          <EmptyState :icon="Users" :title="t('server.join', { name: server.name })" :description="server.description || t('server.joinDescription')">
+            <Button variant="primary" @click="join">{{ t('server.joinButton') }}</Button>
+          </EmptyState>
+        </div>
+        <template v-else>
+          <div v-if="loadingMessages" class="flex flex-1 items-center justify-center"><Spinner :label="t('chats.loading')" /></div>
+          <MessageList
+            v-else
+            :messages="messages"
+            :moderator="admin"
+            :has-more="hasMore"
+            :loading-more="loadingMore"
+            @older="older"
+            @changed="upsert"
+            @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
+          />
+          <div class="border-t border-ink/10 p-3">
+            <Composer :key="current?.id" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" />
+          </div>
+        </template>
+      </section>
+    </div>
+
+    <Slideover v-model:open="membersOpen" :title="t('server.members')" :description="server?.name">
+      <template #body>
+        <ul class="flex flex-col gap-1">
+          <li v-for="m in members" :key="m.id" class="flex items-center gap-3 rounded-lg p-2">
+            <Avatar :user="avatarOf(m)" size="sm" decorative />
+            <RouterLink :to="`/directory/${m.id}`" class="min-w-0 flex-1 truncate text-sm font-bold hover:underline">{{ m.name }}</RouterLink>
+            <span v-if="m.role !== 'member'" class="text-xs text-ink/65">{{ m.role === 'owner' ? t('server.owner') : t('server.admin') }}</span>
+            <Menu v-if="memberActions(m).length" :items="memberActions(m)" :label="t('server.manage', { name: m.name })" size="sm" />
+          </li>
+        </ul>
+      </template>
+    </Slideover>
+
+    <Slideover v-model:open="inviting" :title="t('chats.addPeople')" :description="server?.name">
+      <template #body>
+        <PeoplePicker v-model="invite" own-only :exclude="members.map((m) => m.id)" />
+      </template>
+      <template #footer>
+        <Button variant="primary" :disabled="!invite.length" @click="addMembers">{{ t('chats.add', invite.length) }}</Button>
+      </template>
+    </Slideover>
+
+    <Slideover v-model:open="addingChannel" :title="t('server.addChannel')">
+      <template #body>
+        <form id="new-channel" @submit.prevent="addChannel">
+          <Input v-model="newChannel" :label="t('server.channelName')" :placeholder="t('server.channelPlaceholder')" :max-length="60" />
+        </form>
+      </template>
+      <template #footer>
+        <Button type="submit" form="new-channel" variant="primary" :disabled="!newChannel.trim()">{{ t('server.addChannelButton') }}</Button>
+      </template>
+    </Slideover>
+
+    <Slideover v-model:open="settingsOpen" :title="t('server.settings')">
+      <template #body>
+        <form id="server-settings" class="flex flex-col gap-4" @submit.prevent="saveSettings">
+          <Input v-model="form.name" :label="t('servers.name')" :max-length="100" />
+          <InputTextArea v-model="form.description" :label="t('upload.description')" :max-length="500" />
+          <Switch v-model="form.open" :label="t('servers.open')" :description="t('server.openDescription')" />
+        </form>
+      </template>
+      <template #footer>
+        <Button type="submit" form="server-settings" variant="primary" :disabled="!form.name.trim()">{{ t('common.save') }}</Button>
+      </template>
+    </Slideover>
+
+    <ConfirmDialog
+      v-model:open="deleting"
+      :title="t('server.deleteTitle', { name: server?.name ?? '' })"
+      :description="t('server.deleteDescription')"
+      :confirm-label="t('server.delete')"
+      danger
+      @confirm="deleteServer"
+    />
+    <ConfirmDialog v-model:open="leaving" :title="t('server.leaveTitle', { name: server?.name ?? '' })" :confirm-label="t('server.leaveButton')" @confirm="leave" />
+  </AsyncState>
+</template>

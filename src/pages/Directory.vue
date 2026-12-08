@@ -1,0 +1,66 @@
+<script setup lang="ts">
+// Directory: everyone in your organisation, and (if it allows) people elsewhere
+// by their email address.
+import { Search, Users } from '@lucide/vue'
+import { AsyncState, Avatar, Card, Input, PageHeader } from '@thekestongroup/ui'
+import { onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import { api, type User } from '../lib/api'
+import { avatarOf, me } from '../lib/session'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
+const query = ref('')
+const people = ref<User[]>([])
+const loading = ref(true)
+const error = ref<string | null>(null)
+let timer: ReturnType<typeof setTimeout> | undefined
+
+async function search() {
+  error.value = null
+  try {
+    people.value = await api.people(query.value.trim())
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
+  }
+}
+watch(query, () => {
+  clearTimeout(timer)
+  timer = setTimeout(search, 250)
+})
+onMounted(search)
+
+const description = () =>
+  me.value?.organisation.personal
+    ? t('directory.personal')
+    : me.value?.can.outside
+      ? t('directory.withOutside', { organisation: me.value.organisation.name })
+      : t('directory.organisation', { organisation: me.value?.organisation.name ?? '' })
+</script>
+
+<template>
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+    <PageHeader :title="t('titles.directory')" :description="description()" />
+    <Input v-model="query" :label="t('directory.search')" hide-label :placeholder="t('directory.searchPlaceholder')" autocomplete="off">
+      <template #leading><Search /></template>
+    </Input>
+    <AsyncState :loading="loading" :error="error" :empty="!people.length" :empty-title="t('directory.noOne')" :empty-icon="Users" retryable @retry="search">
+      <Card padding="none">
+        <ul class="divide-y divide-ink/10">
+          <li v-for="u in people" :key="u.id">
+            <RouterLink :to="`/directory/${u.id}`" class="flex items-center gap-3 p-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus">
+              <Avatar :user="avatarOf(u)" size="md" decorative />
+              <span class="flex min-w-0 flex-col">
+                <span class="truncate font-bold">{{ u.name }}</span>
+                <span class="truncate text-sm text-ink/65">{{ u.organisationId === me?.organisation.id ? u.email : u.personal ? t('people.personal') : u.organisation }}</span>
+              </span>
+            </RouterLink>
+          </li>
+        </ul>
+      </Card>
+    </AsyncState>
+  </div>
+</template>

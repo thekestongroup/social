@@ -1,0 +1,836 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/thekestongroup/social/api/internal/live"
+	"github.com/thekestongroup/social/api/internal/store"
+)
+
+// ── Attachments ─────────────────────────────────────────────────────────
+
+// attachment: a picture, voice message or video someone uploaded (mediaId),
+// or a GIF from Giphy (url). Stored as given; links to files are added when
+// they're sent to someone (withLinks).
+type attachment struct {
+	Kind        string   `json:"kind"`
+	MediaID     string   `json:"mediaId,omitempty"`
+	ContentType string   `json:"contentType,omitempty"`
+	Duration    *float32 `json:"duration,omitempty"`
+	URL         string   `json:"url,omitempty"`
+	Preview     string   `json:"preview,omitempty"`
+	Width       int      `json:"width,omitempty"`
+	Height      int      `json:"height,omitempty"`
+	Title       string   `json:"title,omitempty"`
+}
+
+const maxAttachments = 10
+
+// checkAttachments: what's attached is the author's own uploads, or GIFs
+// from Giphy. It returns them as they're stored.
+func (a *API) checkAttachments(ctx context.Context, authorID string, in []attachment) (json.RawMessage, error) {
+	if len(in) > maxAttachments {
+		return nil, keyed{"tooManyAttachments", "You can attach up to 10 things."}
+	}
+	out := make([]attachment, 0, len(in))
+	for _, at := range in {
+		switch at.Kind {
+		case "image", "voice", "video":
+			m, err := a.st.Media(ctx, at.MediaID)
+			if err != nil || m.OwnerID != authorID || m.Kind != at.Kind {
+				return nil, keyed{"notYourFile", "One of the files isn't one you uploaded."}
+			}
+			out = append(out, attachment{Kind: m.Kind, MediaID: m.ID, ContentType: m.ContentType, Duration: m.Duration})
+		case "gif":
+			if !giphyURL(at.URL) || (at.Preview != "" && !giphyURL(at.Preview)) {
+				return nil, keyed{"gifsFromGiphy", "GIFs come from Giphy."}
+			}
+			out = append(out, attachment{Kind: "gif", URL: at.URL, Preview: at.Preview, Width: at.Width,
+				Height: at.Height, Title: truncate(at.Title, 200)})
+		default:
+			return nil, keyed{"attachmentType", "You can attach pictures, voice messages, videos and GIFs."}
+		}
+	}
+	b, _ := json.Marshal(out)
+	return b, nil
+}
+
+func giphyURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && (u.Host == "giphy.com" || strings.HasSuffix(u.Host, ".giphy.com"))
+}
+
+// withLinks adds a signed link to each uploaded file.
+func (a *API) withLinks(raw json.RawMessage) json.RawMessage {
+	var list []attachment
+	if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
+		return json.RawMessage("[]")
+	}
+	for i := range list {
+		if list[i].MediaID != "" {
+			list[i].URL = a.signer.URL(list[i].MediaID)
+		}
+	}
+	b, _ := json.Marshal(list)
+	return b
+}
+
+func (a *API) linkMessages(ms []store.Message) []store.Message {
+	for i := range ms {
+		ms[i].Attachments = a.withLinks(ms[i].Attachments)
+	}
+	return ms
+}
+
+func truncate(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
+}
+
+type messageIn struct {
+	Body        string       `json:"body"`
+	Attachments []attachment `json:"attachments"`
+}
+
+// readMessage: a message to send, checked.
+func (a *API) readMessage(w http.ResponseWriter, r *http.Request, c *caller) (string, json.RawMessage, bool) {
+	var in messageIn
+	if !readJSON(w, r, &in) {
+		return "", nil, false
+	}
+	body := strings.TrimSpace(in.Body)
+	if utf8.RuneCountInString(body) > 4000 {
+		invalid(w, "messageTooLong", "Messages can be up to 4,000 characters.")
+		return "", nil, false
+	}
+	att, err := a.checkAttachments(r.Context(), c.user.ID, in.Attachments)
+	if err != nil {
+		invalid(w, keyOf(err), err.Error())
+		return "", nil, false
+	}
+	if body == "" && string(att) == "[]" {
+		invalid(w, "empty", "Write something or attach something.")
+		return "", nil, false
+	}
+	return body, att, true
+}
+
+// ── Chats ───────────────────────────────────────────────────────────────
+
+func (a *API) chats(w http.ResponseWriter, r *http.Request, c *caller) {
+	list, err := a.st.Chats(r.Context(), c.user.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	for i := range list {
+		if list[i].Last != nil {
+			list[i].Last.Attachments = a.withLinks(list[i].Last.Attachments)
+		}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// contactable: everyone in ids exists and the caller may chat with them.
+func (a *API) contactable(r *http.Request, c *caller, ids []string) error {
+	for _, id := range ids {
+		u, err := a.st.User(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		if !store.CanContact(c.user, u) {
+			return store.ErrForbidden
+		}
+	}
+	return nil
+}
+
+func uniqueIDs(ids []string, except string) []string {
+	seen := map[string]bool{except: true}
+	out := []string{}
+	for _, id := range ids {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (a *API) createChat(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		UserIDs []string `json:"userIds"`
+		Name    string   `json:"name"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ids := uniqueIDs(in.UserIDs, c.user.ID)
+	name := truncate(strings.TrimSpace(in.Name), 100)
+	if len(ids) == 0 {
+		invalid(w, "choosePeople", "Choose who to chat with.")
+		return
+	}
+	if len(ids) > 250 {
+		invalid(w, "groupTooBig", "Groups can have up to 250 people.")
+		return
+	}
+	if err := a.contactable(r, c, ids); err != nil {
+		if errors.Is(err, store.ErrForbidden) || errors.Is(err, store.ErrNotFound) {
+			forbidden(w, "cantChat", "You can't chat with one of those people.")
+			return
+		}
+		serverError(w, r, err)
+		return
+	}
+	var id string
+	var err error
+	if len(ids) == 1 && name == "" {
+		id, err = a.st.DirectChat(r.Context(), c.user.ID, ids[0])
+	} else {
+		id, err = a.st.CreateChat(r.Context(), c.user.ID, name, true, ids)
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.hub.Publish(r.Context(), live.Event{To: append(ids, c.user.ID), Type: "chat", ChatID: id})
+	a.writeChat(w, r, c, id, http.StatusCreated)
+}
+
+func (a *API) writeChat(w http.ResponseWriter, r *http.Request, c *caller, id string, status int) {
+	ch, err := a.st.Chat(r.Context(), id, c.user.ID)
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if ch.Last != nil {
+		ch.Last.Attachments = a.withLinks(ch.Last.Attachments)
+	}
+	writeJSON(w, status, ch)
+}
+
+func (a *API) chat(w http.ResponseWriter, r *http.Request, c *caller) {
+	a.writeChat(w, r, c, r.PathValue("id"), http.StatusOK)
+}
+
+// inChat: the caller is in the chat (and it exists).
+func (a *API) inChat(w http.ResponseWriter, r *http.Request, c *caller) (string, bool) {
+	id := r.PathValue("id")
+	ok, err := a.st.InChat(r.Context(), id, c.user.ID)
+	if err != nil || !ok {
+		storeError(w, r, errors.Join(err, store.ErrNotFound))
+		return "", false
+	}
+	return id, true
+}
+
+func (a *API) renameChat(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := a.st.RenameChat(r.Context(), id, truncate(strings.TrimSpace(in.Name), 100)); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishChat(r.Context(), id)
+	a.writeChat(w, r, c, id, http.StatusOK)
+}
+
+func (a *API) publishChat(ctx context.Context, id string) {
+	if ids, err := a.st.ChatMemberIDs(ctx, id); err == nil {
+		a.hub.Publish(ctx, live.Event{To: ids, Type: "chat", ChatID: id})
+	}
+}
+
+func (a *API) addChatMembers(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	ch, err := a.st.Chat(r.Context(), id, c.user.ID)
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if !ch.IsGroup {
+		invalid(w, "startGroup", "Start a group to chat with more people.")
+		return
+	}
+	var in struct {
+		UserIDs []string `json:"userIds"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ids := uniqueIDs(in.UserIDs, c.user.ID)
+	if len(ch.Members)+len(ids) > 250 {
+		invalid(w, "groupTooBig", "Groups can have up to 250 people.")
+		return
+	}
+	if err := a.contactable(r, c, ids); err != nil {
+		forbidden(w, "cantAdd", "You can't add one of those people.")
+		return
+	}
+	if err := a.st.AddChatMembers(r.Context(), id, ids); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishChat(r.Context(), id)
+	a.writeChat(w, r, c, id, http.StatusOK)
+}
+
+func (a *API) leaveChat(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	if err := a.st.LeaveChat(r.Context(), id, c.user.ID); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishChat(r.Context(), id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) chatMessages(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	ms, err := a.st.ChatMessages(r.Context(), id, before(r), limit(r, 50, 100))
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.linkMessages(ms))
+}
+
+func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	body, att, ok := a.readMessage(w, r, c)
+	if !ok {
+		return
+	}
+	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	if ids, err := a.st.ChatMemberIDs(r.Context(), id); err == nil {
+		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ChatID: id, MessageID: m.ID})
+	}
+	m.Attachments = a.withLinks(m.Attachments)
+	writeJSON(w, http.StatusCreated, m)
+}
+
+func (a *API) readChat(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	if err := a.st.MarkChatRead(r.Context(), id, c.user.ID); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ── Servers and channels ────────────────────────────────────────────────
+
+func (a *API) servers(w http.ResponseWriter, r *http.Request, c *caller) {
+	list, err := a.st.MyServers(r.Context(), c.user.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (a *API) discoverServers(w http.ResponseWriter, r *http.Request, c *caller) {
+	list, err := a.st.OpenServers(r.Context(), c.user.ID, c.org.ID, strings.TrimSpace(r.URL.Query().Get("q")))
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+type serverIn struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Open        bool   `json:"open"`
+}
+
+func (in *serverIn) check(w http.ResponseWriter) bool {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Description = truncate(strings.TrimSpace(in.Description), 500)
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 100 {
+		invalid(w, "nameNeeded", "Give it a name (up to 100 characters).")
+		return false
+	}
+	return true
+}
+
+func (a *API) createServer(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in serverIn
+	if !readJSON(w, r, &in) || !in.check(w) {
+		return
+	}
+	id, err := a.st.CreateServer(r.Context(), c.org.ID, c.user.ID, in.Name, in.Description, in.Open)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.writeServer(w, r, c, id, http.StatusCreated)
+}
+
+// serverFor: the server, if the caller may see it (they're in it, or it's
+// open to their organisation).
+func (a *API) serverFor(w http.ResponseWriter, r *http.Request, c *caller, id string) (*store.Server, bool) {
+	s, err := a.st.Server(r.Context(), id, c.user.ID)
+	if err == nil && s.Role == "" && !(s.Open && s.OrganisationID == c.org.ID) {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		storeError(w, r, err)
+		return nil, false
+	}
+	return s, true
+}
+
+func (a *API) writeServer(w http.ResponseWriter, r *http.Request, c *caller, id string, status int) {
+	if s, ok := a.serverFor(w, r, c, id); ok {
+		writeJSON(w, status, s)
+	}
+}
+
+func (a *API) server(w http.ResponseWriter, r *http.Request, c *caller) {
+	a.writeServer(w, r, c, r.PathValue("id"), http.StatusOK)
+}
+
+// serverAdmin: the server, if the caller runs it (owner or admin).
+func (a *API) serverAdmin(w http.ResponseWriter, r *http.Request, c *caller, id string) (*store.Server, bool) {
+	s, ok := a.serverFor(w, r, c, id)
+	if !ok {
+		return nil, false
+	}
+	if s.Role != "owner" && s.Role != "admin" {
+		forbidden(w, "adminsOnly", "Only the server's admins can do that.")
+		return nil, false
+	}
+	return s, true
+}
+
+func (a *API) publishServer(ctx context.Context, serverID string) {
+	if ids, err := a.st.ServerMemberIDs(ctx, serverID); err == nil {
+		a.hub.Publish(ctx, live.Event{To: ids, Type: "server", ServerID: serverID})
+	}
+}
+
+func (a *API) updateServer(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverAdmin(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var in serverIn
+	if !readJSON(w, r, &in) || !in.check(w) {
+		return
+	}
+	if err := a.st.UpdateServer(r.Context(), s.ID, in.Name, in.Description, in.Open); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishServer(r.Context(), s.ID)
+	a.writeServer(w, r, c, s.ID, http.StatusOK)
+}
+
+func (a *API) deleteServer(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverFor(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.Role != "owner" {
+		forbidden(w, "ownerDeletes", "Only the server's owner can delete it.")
+		return
+	}
+	ids, _ := a.st.ServerMemberIDs(r.Context(), s.ID)
+	if err := a.st.DeleteServer(r.Context(), s.ID); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.hub.Publish(r.Context(), live.Event{To: ids, Type: "server", ServerID: s.ID})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) joinServer(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverFor(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.Role == "" {
+		if err := a.st.JoinServer(r.Context(), s.ID, []string{c.user.ID}); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		a.publishServer(r.Context(), s.ID)
+	}
+	a.writeServer(w, r, c, s.ID, http.StatusOK)
+}
+
+func (a *API) leaveServer(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverFor(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.Role == "owner" {
+		invalid(w, "ownerLeaving", "You own this server: delete it instead, or make someone else its owner.")
+		return
+	}
+	if err := a.st.LeaveServer(r.Context(), s.ID, c.user.ID); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishServer(r.Context(), s.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) serverMembers(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverFor(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	users, roles, err := a.st.ServerMembers(r.Context(), s.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	type member struct {
+		store.User
+		Role string `json:"role"`
+	}
+	out := make([]member, len(users))
+	for i := range users {
+		users[i].Email = ""
+		out[i] = member{users[i], roles[i]}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// addServerMembers: admins add people from the server's organisation.
+func (a *API) addServerMembers(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverAdmin(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var in struct {
+		UserIDs []string `json:"userIds"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ids := uniqueIDs(in.UserIDs, c.user.ID)
+	for _, id := range ids {
+		u, err := a.st.User(r.Context(), id)
+		if err != nil || u.OrganisationID != s.OrganisationID {
+			problem(w, http.StatusForbidden, "no_permission", "sameOrganisation", "You can only add people from "+c.org.Name+".", map[string]any{"organisation": c.org.Name})
+			return
+		}
+	}
+	if err := a.st.JoinServer(r.Context(), s.ID, ids); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishServer(r.Context(), s.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) setServerRole(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverFor(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.Role != "owner" {
+		forbidden(w, "ownerChoosesAdmins", "Only the server's owner can choose its admins.")
+		return
+	}
+	var in struct {
+		Role string `json:"role"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Role != "admin" && in.Role != "member" {
+		invalid(w, "chooseRole", "Choose admin or member.")
+		return
+	}
+	if err := a.st.SetServerRole(r.Context(), s.ID, r.PathValue("user"), in.Role); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) removeServerMember(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverAdmin(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if err := a.st.LeaveServer(r.Context(), s.ID, r.PathValue("user")); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishServer(r.Context(), s.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func channelName(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &in) {
+		return "", false
+	}
+	name := strings.ToLower(strings.Join(strings.Fields(in.Name), "-"))
+	if name == "" || utf8.RuneCountInString(name) > 60 {
+		invalid(w, "channelName", "Give the channel a name (up to 60 characters).")
+		return "", false
+	}
+	return name, true
+}
+
+func (a *API) createChannel(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverAdmin(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	name, ok := channelName(w, r)
+	if !ok {
+		return
+	}
+	ch, err := a.st.CreateChannel(r.Context(), s.ID, name)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishServer(r.Context(), s.ID)
+	writeJSON(w, http.StatusCreated, ch)
+}
+
+// channelFor: the channel, and its server, if the caller is in the server.
+func (a *API) channelFor(w http.ResponseWriter, r *http.Request, c *caller) (*store.Channel, *store.Server, bool) {
+	ch, err := a.st.Channel(r.Context(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return nil, nil, false
+	}
+	s, ok := a.serverFor(w, r, c, ch.ServerID)
+	if !ok {
+		return nil, nil, false
+	}
+	if s.Role == "" {
+		forbidden(w, "joinFirst", "Join the server to see its channels.")
+		return nil, nil, false
+	}
+	return ch, s, true
+}
+
+func (a *API) renameChannel(w http.ResponseWriter, r *http.Request, c *caller) {
+	ch, s, ok := a.channelFor(w, r, c)
+	if !ok {
+		return
+	}
+	if s.Role == "member" {
+		forbidden(w, "adminsOnly", "Only the server's admins can do that.")
+		return
+	}
+	name, ok := channelName(w, r)
+	if !ok {
+		return
+	}
+	if err := a.st.RenameChannel(r.Context(), ch.ID, name); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishServer(r.Context(), s.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request, c *caller) {
+	ch, s, ok := a.channelFor(w, r, c)
+	if !ok {
+		return
+	}
+	if s.Role == "member" {
+		forbidden(w, "adminsOnly", "Only the server's admins can do that.")
+		return
+	}
+	if len(s.Channels) <= 1 {
+		invalid(w, "lastChannel", "A server needs at least one channel.")
+		return
+	}
+	if err := a.st.DeleteChannel(r.Context(), ch.ID); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.publishServer(r.Context(), s.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) channelMessages(w http.ResponseWriter, r *http.Request, c *caller) {
+	ch, _, ok := a.channelFor(w, r, c)
+	if !ok {
+		return
+	}
+	ms, err := a.st.ChannelMessages(r.Context(), ch.ID, before(r), limit(r, 50, 100))
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.linkMessages(ms))
+}
+
+func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *caller) {
+	ch, s, ok := a.channelFor(w, r, c)
+	if !ok {
+		return
+	}
+	body, att, ok := a.readMessage(w, r, c)
+	if !ok {
+		return
+	}
+	m, err := a.st.AddMessage(r.Context(), nil, &ch.ID, c.user.ID, body, att)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	if ids, err := a.st.ServerMemberIDs(r.Context(), s.ID); err == nil {
+		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ServerID: s.ID, ChannelID: ch.ID, MessageID: m.ID})
+	}
+	m.Attachments = a.withLinks(m.Attachments)
+	writeJSON(w, http.StatusCreated, m)
+}
+
+// ── One message ─────────────────────────────────────────────────────────
+
+// messageFor: a message the caller may see, whether they may delete it (theirs,
+// or they run its server), and who to tell when it changes.
+func (a *API) messageFor(w http.ResponseWriter, r *http.Request, c *caller) (*store.Message, bool, live.Event, bool) {
+	m, err := a.st.MessageByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return nil, false, live.Event{}, false
+	}
+	mine := m.Author != nil && m.Author.ID == c.user.ID
+	e := live.Event{Type: "message", MessageID: m.ID}
+	switch {
+	case m.ChatID != nil:
+		ok, err := a.st.InChat(r.Context(), *m.ChatID, c.user.ID)
+		if err != nil || !ok {
+			storeError(w, r, errors.Join(err, store.ErrNotFound))
+			return nil, false, e, false
+		}
+		e.ChatID = *m.ChatID
+		e.To, _ = a.st.ChatMemberIDs(r.Context(), *m.ChatID)
+		return m, mine, e, true
+	default:
+		ch, err := a.st.Channel(r.Context(), *m.ChannelID)
+		if err != nil {
+			storeError(w, r, err)
+			return nil, false, e, false
+		}
+		role, err := a.st.ServerRole(r.Context(), ch.ServerID, c.user.ID)
+		if err != nil || role == "" {
+			storeError(w, r, errors.Join(err, store.ErrNotFound))
+			return nil, false, e, false
+		}
+		e.ServerID, e.ChannelID = ch.ServerID, ch.ID
+		e.To, _ = a.st.ServerMemberIDs(r.Context(), ch.ServerID)
+		return m, mine || role == "owner" || role == "admin", e, true
+	}
+}
+
+func (a *API) message(w http.ResponseWriter, r *http.Request, c *caller) {
+	m, _, _, ok := a.messageFor(w, r, c)
+	if !ok {
+		return
+	}
+	m.Attachments = a.withLinks(m.Attachments)
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (a *API) editMessage(w http.ResponseWriter, r *http.Request, c *caller) {
+	m, _, e, ok := a.messageFor(w, r, c)
+	if !ok {
+		return
+	}
+	// Their organisation decides who can edit, and for how long (Keston
+	// Admin → Apps → Keston Social).
+	if m.Author == nil || m.Author.ID != c.user.ID {
+		forbidden(w, "editOwn", "You can only edit your own messages.")
+		return
+	}
+	if !c.user.Abilities.Edit {
+		forbidden(w, "editNotAllowed", "Your organisation doesn't let you edit messages.")
+		return
+	}
+	if !c.user.Abilities.CanEditNow(m.CreatedAt, time.Now()) {
+		forbidden(w, "editTooLate", "It's too late to edit this message.")
+		return
+	}
+	var in messageIn
+	if !readJSON(w, r, &in) {
+		return
+	}
+	body := strings.TrimSpace(in.Body)
+	if utf8.RuneCountInString(body) > 4000 {
+		invalid(w, "messageTooLong", "Messages can be up to 4,000 characters.")
+		return
+	}
+	if err := a.st.EditMessage(r.Context(), m.ID, c.user.ID, body); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			forbidden(w, "editOwn", "You can only edit your own messages.")
+			return
+		}
+		serverError(w, r, err)
+		return
+	}
+	a.hub.Publish(r.Context(), e)
+	a.message(w, r, c)
+}
+
+func (a *API) deleteMessage(w http.ResponseWriter, r *http.Request, c *caller) {
+	m, canDelete, e, ok := a.messageFor(w, r, c)
+	if !ok {
+		return
+	}
+	if !canDelete {
+		forbidden(w, "deleteOwnMessages", "You can only delete your own messages.")
+		return
+	}
+	if err := a.st.DeleteMessage(r.Context(), m.ID); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	a.hub.Publish(r.Context(), e)
+	w.WriteHeader(http.StatusNoContent)
+}

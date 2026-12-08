@@ -1,0 +1,46 @@
+{
+  "policies": [
+    {
+      "key": "messages.edit",
+      "title": { "en-GB": "Editing messages" },
+      "description": { "en-GB": "Change their messages after sending them, in chats and server channels. Edited messages say so." },
+      "question": { "en-GB": "Who can edit their messages" },
+      "allowLabel": { "en-GB": "Can edit" },
+      "denyLabel": { "en-GB": "Can’t edit" },
+      "default": false,
+      "choices": [
+        {
+          "key": "messages.editWindow",
+          "title": { "en-GB": "How long they can edit for" },
+          "description": { "en-GB": "After sending a message." },
+          "default": "1h",
+          "options": [
+            { "value": "15m", "label": { "en-GB": "15 minutes" } },
+            { "value": "1h", "label": { "en-GB": "1 hour" } },
+            { "value": "24h", "label": { "en-GB": "24 hours" } },
+            { "value": "always", "label": { "en-GB": "Any time" } }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "contact.outside",
+      "title": { "en-GB": "Messages with people outside" },
+      "description": { "en-GB": "Message, and be messaged by, people in other organisations who are allowed to, and personal accounts." },
+      "question": { "en-GB": "Who can message people outside" },
+      "allowLabel": { "en-GB": "Allowed" },
+      "denyLabel": { "en-GB": "Not allowed" },
+      "default": false
+    },
+    {
+      "key": "posts.public",
+      "title": { "en-GB": "Public posts" },
+      "description": { "en-GB": "Post publicly, and see public posts from outside the organisation." },
+      "question": { "en-GB": "Who can post publicly" },
+      "allowLabel": { "en-GB": "Allowed" },
+      "denyLabel": { "en-GB": "Not allowed" },
+      "default": false
+    }
+  ],
+  "choices": []
+}

@@ -1,0 +1,73 @@
+// Package config reads Keston Social's settings from environment variables.
+package config
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+)
+
+type Config struct {
+	// Where to listen.
+	Addr string
+	// Keston ID's public address: tokens' issuer, and where the web app signs in.
+	IDURL string
+	// How this server reaches Keston ID (its keys, and people's profiles).
+	// Blank: IDURL.
+	IDInternalURL string
+	// Postgres.
+	DatabaseURL string
+	// Where uploads go: "azure://<account>/<container>", or a folder.
+	Media string
+	// Social's client ID and secret in Keston ID (like a Discord app's). The
+	// web app signs in without the secret; this server uses it to send
+	// Keston ID its settings (internal/appsettings). No secret: not sent.
+	ClientID     string
+	ClientSecret string
+	// Giphy's API key. Blank: no GIFs.
+	GiphyKey string
+	// The built web app.
+	WebDir string
+}
+
+func Load() (*Config, error) {
+	c := &Config{
+		Addr:          env("KESTON_SOCIAL_ADDR", ":8080"),
+		IDURL:         strings.TrimRight(os.Getenv("KESTON_ID_URL"), "/"),
+		IDInternalURL: strings.TrimRight(os.Getenv("KESTON_ID_INTERNAL_URL"), "/"),
+		DatabaseURL:   os.Getenv("KESTON_SOCIAL_DATABASE_URL"),
+		Media:         env("KESTON_SOCIAL_MEDIA", "media"),
+		ClientID:      env("KESTON_SOCIAL_CLIENT_ID", "social"),
+		ClientSecret:  os.Getenv("KESTON_SOCIAL_CLIENT_SECRET"),
+		GiphyKey:      os.Getenv("KESTON_SOCIAL_GIPHY_KEY"),
+		WebDir:        env("KESTON_SOCIAL_WEB_DIR", "/srv"),
+	}
+	if c.IDInternalURL == "" {
+		c.IDInternalURL = c.IDURL
+	}
+	// The database can be given as another one on the same server: a URL
+	// (e.g. Keston ID's) and KESTON_SOCIAL_DATABASE_NAME for this one's name.
+	if name := os.Getenv("KESTON_SOCIAL_DATABASE_NAME"); name != "" && c.DatabaseURL != "" {
+		u, err := url.Parse(c.DatabaseURL)
+		if err != nil {
+			return nil, fmt.Errorf("KESTON_SOCIAL_DATABASE_URL: %w", err)
+		}
+		u.Path = "/" + name
+		c.DatabaseURL = u.String()
+	}
+	switch {
+	case c.IDURL == "":
+		return nil, fmt.Errorf("KESTON_ID_URL is required")
+	case c.DatabaseURL == "":
+		return nil, fmt.Errorf("KESTON_SOCIAL_DATABASE_URL is required")
+	}
+	return c, nil
+}
+
+func env(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}

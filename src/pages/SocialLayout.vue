@@ -1,81 +1,117 @@
 <script setup lang="ts">
-import { Bookmark, Clapperboard, Compass, Hash, House, MessageCircle, MonitorPlay, Settings2, Users } from '@lucide/vue'
-import { AppShell, NotificationPane, createNotifications, type SidebarSection } from '@thekestongroup/ui'
-import { computed } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { account, accounts, conversations, policy, spaces } from '../mock'
+// Every signed-in page: the header, the sidebar (pages, and your servers),
+// and live updates for the chats and servers lists.
+import { Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Users } from '@lucide/vue'
+import { AppShell, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { api } from '../lib/api'
+import { loginHintFor, signOut, switchUser } from '../lib/auth'
+import { loadFavouriteGifs } from '../lib/gifs'
+import { onLive } from '../lib/live'
+import { chats, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const route = useRoute()
-const router = useRouter()
-const active = (to: string, exact = true) => (exact ? route.path === to : route.path.startsWith(to))
-const work = computed(() => account.value === 'work')
+const error = ref<string>()
+const active = (to: string, exact = true) => (exact ? route.path === to : route.path === to || route.path.startsWith(`${to}/`))
 
-// The same app for both accounts. An organisation account has extra pages
-// (People, Organisation settings), and only what the organisation allows.
 const nav = computed<SidebarSection[]>(() => {
-  const unread = conversations.filter((c) => c.account === account.value).reduce((n, c) => n + (c.unread ?? 0), 0)
-  const items: SidebarSection['items'] = [{ label: 'Home', icon: House, to: '/', active: active('/') }]
-  if (!work.value || policy.shorts) items.push({ label: 'Shorts', icon: Clapperboard, to: '/shorts', active: active('/shorts') })
-  items.push({ label: work.value ? 'Videos' : 'Watch', icon: MonitorPlay, to: '/watch', active: active('/watch', false) })
-  items.push(
-    { label: 'Messages', icon: MessageCircle, to: '/messages', active: active('/messages', false), ...(unread ? { badge: unread, badgeColor: 'red' as const } : {}) },
-    { label: 'Spaces', icon: Compass, to: '/spaces', active: active('/spaces') },
-  )
-  if (work.value) items.push({ label: 'People', icon: Users, to: '/people', active: active('/people') })
-  items.push({ label: 'Saved', icon: Bookmark, to: '/saved', active: active('/saved') })
-
-  const sections: SidebarSection[] = [
-    { items },
-    {
-      label: 'Your spaces',
-      items: spaces
-        .filter((s) => s.account === account.value && s.joined)
-        .map((s) => {
-          const unread = s.channels.reduce((n, c) => n + (c.unread ?? 0), 0)
-          return { label: s.name, icon: Hash, to: `/spaces/${s.id}`, active: active(`/spaces/${s.id}`, false), ...(unread ? { badge: unread } : {}) }
-        }),
-    },
+  const unread = chats.value.reduce((n, c) => n + c.unread, 0)
+  const items: SidebarSection['items'] = [
+    { label: t('titles.home'), icon: House, to: '/', active: active('/') || active('/posts', false) },
+    { label: t('titles.shorts'), icon: Clapperboard, to: '/shorts', active: active('/shorts') },
+    { label: t('titles.videos'), icon: MonitorPlay, to: '/videos', active: active('/videos') },
+    { label: t('titles.messages'), icon: MessageCircle, to: '/messages', active: active('/messages', false), ...(unread ? { badge: unread, badgeColor: 'red' as const } : {}) },
+    { label: t('titles.servers'), icon: MessagesSquare, to: '/servers', active: active('/servers') },
+    { label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) },
   ]
-  if (work.value) sections.push({ label: 'Example Ltd', items: [{ label: 'Organisation settings', icon: Settings2, to: '/organisation', active: active('/organisation') }] })
+  const sections: SidebarSection[] = [{ items }]
+  if (servers.value.length)
+    sections.push({
+      label: t('servers.yours'),
+      items: servers.value.map((s) => ({ label: s.name, icon: Hash, to: `/servers/${s.id}`, active: active(`/servers/${s.id}`, false) })),
+    })
   return sections
 })
 
-const user = computed(() => {
-  const a = accounts[account.value]
-  return { name: a.name, email: a.email, organisation: work.value ? a.label : undefined }
-})
+const user = computed(() =>
+  me.value
+    ? { name: me.value.user.name, email: me.value.user.email ?? '', avatar: me.value.user.picture || undefined, organisation: me.value.organisation.personal ? undefined : me.value.organisation.name }
+    : undefined,
+)
 
-// Switch account: in the real app, Keston ID's account chooser. In the
-// mockup it swaps between the personal and the Example Ltd account.
-function switchAccount() {
-  account.value = work.value ? 'personal' : 'work'
-  void router.push('/')
+// The launcher: the Keston apps this account can use (Keston ID decides).
+// public/brand has the logo (the header) and the app icon (the launcher, and
+// Keston ID's sign-in page).
+const brandLogo = '/brand/social-logo.svg'
+const ownApp: AppLauncherApp = { id: 'social', label: t('app.name'), href: '/', icon: { light: '/brand/social-app-icon.svg' } }
+const launcherApps = ref<AppLauncherApp[]>()
+async function loadLauncher() {
+  launcherApps.value = await api
+    .launcher()
+    .then((list) => {
+      const apps: AppLauncherApp[] = list.map((a) => ({ id: a.id, label: a.label, href: a.href, icon: a.icon ?? (a.logoUrl ? { light: a.logoUrl } : undefined) }))
+      return apps.some((a) => a.id === 'social') ? apps : [...apps, ownApp]
+    })
+    .catch(() => undefined)
 }
 
-const notifications = createNotifications([
-  { title: 'Sam Doe sent you a message', description: 'Are you still coming for Sunday lunch?' },
-  { title: 'Priya Shah posted an announcement', description: 'A day off for your birthday', createdAt: new Date(Date.now() - 3_600_000) },
-  { type: 'success', title: 'Maya Chen and 40 others liked your post', createdAt: new Date(Date.now() - 86_400_000) },
-])
+let stop: (() => void) | undefined
+let refresh: ReturnType<typeof setTimeout> | undefined
+onMounted(async () => {
+  try {
+    await loadMe()
+    await Promise.all([loadChats(), loadServers()])
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+    return
+  }
+  void loadLauncher()
+  // For the stars on GIFs (they're shown again when the picker opens).
+  loadFavouriteGifs().catch(() => undefined)
+  // Chats and servers change elsewhere: keep the lists current (a burst of
+  // events is one refresh).
+  stop = onLive((e) => {
+    clearTimeout(refresh)
+    refresh = setTimeout(() => {
+      if (e.type === 'message' && e.chatId) void loadChats()
+      if (e.type === 'chat') void loadChats()
+      if (e.type === 'server') void loadServers()
+    }, 300)
+  })
+})
+onBeforeUnmount(() => stop?.())
 
-const footer = { appName: 'Keston Social', version: __APP_VERSION__, build: __APP_BUILD__ || undefined }
+const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_BUILD__ || undefined }
 </script>
 
 <template>
+  <div v-if="error" class="flex min-h-dvh items-center justify-center bg-background p-4">
+    <Card class="w-full max-w-100">
+      <div class="flex flex-col gap-2">
+        <h1 class="text-xl font-bold">{{ t('app.unavailable') }}</h1>
+        <p class="text-sm" role="alert">{{ error }}</p>
+      </div>
+    </Card>
+  </div>
+  <div v-else-if="!me" class="flex min-h-dvh items-center justify-center bg-background"><Spinner :label="t('app.loading')" /></div>
   <AppShell
-    title="Keston Social"
+    v-else
+    :title="t('app.name')"
     title-to="/"
+    :header="{ logo: brandLogo }"
     :sections="nav"
     :user="user"
     :link-component="RouterLink"
     :footer="footer"
-    launcher
+    :launcher="{ current: 'social', apps: launcherApps ?? [ownApp], loginHint: me.user.email ? loginHintFor({ user: { email: me.user.email } }) : undefined }"
     :user-actions="['account-settings', 'switch-account', 'log-out']"
-    @switch-account="switchAccount"
+    @switch-account="switchUser"
+    @log-out="signOut"
   >
-    <template #header-trailing>
-      <NotificationPane :notifications="notifications" />
-    </template>
-    <RouterView :key="account" />
+    <RouterView :key="route.params.id as string" />
   </AppShell>
 </template>

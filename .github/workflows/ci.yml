@@ -1,0 +1,99 @@
+name: CI
+
+# Runs on every pull request and on pushes to main. Read-only, with no Azure
+# access: it checks the code and confirms the image builds, but pushes nothing.
+# `Checks` and `Image builds` are the status checks to require on main.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Also once a week, so a vulnerability disclosed after the last change still
+  # shows up even when nobody has pushed anything.
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+# Runs are grouped per PR or branch; a newer push cancels the older run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: social
+
+jobs:
+  check:
+    name: Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install web dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web
+        working-directory: .
+        run: pnpm build
+
+      # Known-vulnerable production dependencies. Fails on high or critical.
+      - name: Audit web dependencies
+        working-directory: .
+        run: pnpm audit --prod --audit-level=high
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: api/go.mod
+
+      - name: Go vet
+        working-directory: api
+        run: go vet ./...
+
+      # -race finds data races the plain run can miss.
+      - name: Go test
+        working-directory: api
+        run: go test -race ./...
+
+      # Bug patterns and misuse that go vet doesn't cover. The version is
+      # pinned; raise it when raising the Go version. Settings: staticcheck.conf.
+      - name: Staticcheck
+        working-directory: api
+        run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+
+      # Known vulnerabilities in the Go standard library and our modules, only
+      # those our code can actually reach. Fixing one usually means raising the
+      # `go` line in api/go.mod to the latest patch release.
+      - name: Go vulnerability check
+        working-directory: api
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  image:
+    name: Image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Nothing is pushed and there is no Azure sign-in. The Dockerfile's
+      # default (last) stage is the production one.
+      - name: Build (no push)
+        run: docker build --tag "$IMAGE:pr" .
+
+      # Scans the built image's operating system packages and binaries. Only
+      # fails on high or critical findings that have a fix available.
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:pr
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

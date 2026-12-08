@@ -1,0 +1,249 @@
+import { currentUser, signIn } from './auth'
+import { t, te } from '../i18n'
+
+/**
+ * Keston Social's API (the Go server in api/, at /api). Every call carries
+ * the signed-in person's Keston ID token; without one (or when it's run out)
+ * it's off to Keston ID to sign in again.
+ */
+
+export interface User {
+  id: string
+  organisationId: string
+  name: string
+  email?: string
+  picture?: string
+  organisation?: string
+  personal: boolean
+}
+
+export interface Organisation {
+  id: string
+  name: string
+  personal: boolean
+}
+
+export interface Me {
+  user: User
+  organisation: Organisation
+  /**
+   * What they can do, from their organisation's settings (Keston Admin →
+   * Apps → Keston Social). editWindow: seconds after sending that a message
+   * can be edited; 0 is any time.
+   */
+  can: { outside: boolean; public: boolean; edit: boolean; editWindow: number; gifs: boolean }
+  /** GIF search: the app calls Giphy itself, with this key and rating. */
+  giphy: { key: string; rating: string } | null
+}
+
+export type AttachmentKind = 'image' | 'voice' | 'video' | 'gif'
+
+export interface Attachment {
+  kind: AttachmentKind
+  mediaId?: string
+  contentType?: string
+  duration?: number
+  /** The file (a signed link), or the GIF. */
+  url?: string
+  preview?: string
+  width?: number
+  height?: number
+  title?: string
+}
+
+export interface Message {
+  id: string
+  chatId?: string
+  channelId?: string
+  author: User | null
+  body: string
+  attachments: Attachment[]
+  createdAt: string
+  editedAt?: string
+  deleted?: boolean
+}
+
+export interface Chat {
+  id: string
+  name: string
+  isGroup: boolean
+  activeAt: string
+  members: User[]
+  unread: number
+  last?: Message
+}
+
+export interface Channel {
+  id: string
+  serverId: string
+  name: string
+  position: number
+}
+
+export interface Server {
+  id: string
+  organisationId: string
+  name: string
+  description: string
+  open: boolean
+  members: number
+  role: '' | 'owner' | 'admin' | 'member'
+  channels?: Channel[]
+  createdAt: string
+}
+
+export type PostKind = 'post' | 'video' | 'short'
+
+export interface Post {
+  id: string
+  author: User
+  kind: PostKind
+  title?: string
+  body: string
+  attachments: Attachment[]
+  public: boolean
+  replyTo?: string
+  createdAt: string
+  likes: number
+  liked: boolean
+  replies: number
+}
+
+export interface Gif {
+  url: string
+  preview: string
+  width: number
+  height: number
+  title: string
+}
+
+export interface Person {
+  user: User
+  follows: { followers: number; following: number; followed: boolean }
+  canMessage: boolean
+}
+
+export interface LauncherApp {
+  id: string
+  label: string
+  href: string
+  icon?: string
+  logoUrl?: string
+}
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+/** The signed-in person's token, or off to sign in. */
+export async function token(): Promise<string> {
+  const user = await currentUser()
+  if (!user) {
+    await signIn()
+    throw new ApiError(401, 'signed_out', t('errors.signingIn'))
+  }
+  return user.access_token
+}
+
+async function call<T>(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${await token()}`, Accept: 'application/json' }
+  if (body !== undefined && !(body instanceof Blob)) headers['Content-Type'] = 'application/json'
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
+    body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
+  })
+  if (res.status === 401) {
+    await signIn()
+    throw new ApiError(401, 'signed_out', t('errors.signingIn'))
+  }
+  if (!res.ok) {
+    let code = 'error'
+    let message = t('errors.generic')
+    try {
+      const e = await res.json()
+      code = e.code ?? e.error ?? code
+      // The server's words, in the person's language: errors.<key>.
+      message = e.key && te(`errors.${e.key}`) ? t(`errors.${e.key}`, e.values ?? {}) : (e.message ?? message)
+    } catch {
+      // Not JSON: keep the general message.
+    }
+    throw new ApiError(res.status, code, message)
+  }
+  if (res.status === 204) return undefined as T
+  return res.json() as Promise<T>
+}
+
+const q = (params: Record<string, string | number | boolean | undefined>) => {
+  const s = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '' && v !== false) s.set(k, String(v))
+  const str = s.toString()
+  return str ? `?${str}` : ''
+}
+
+export const api = {
+  me: () => call<Me>('GET', '/me'),
+  launcher: () => call<LauncherApp[]>('GET', '/launcher'),
+
+  people: (query = '') => call<User[]>('GET', `/people${q({ q: query })}`),
+  person: (id: string) => call<Person>('GET', `/directory/${id}`),
+  follow: (id: string, on: boolean) => call<Person['follows']>('PUT', `/directory/${id}/follow`, { on }),
+
+  chats: () => call<Chat[]>('GET', '/chats'),
+  createChat: (userIds: string[], name = '') => call<Chat>('POST', '/chats', { userIds, name }),
+  chat: (id: string) => call<Chat>('GET', `/chats/${id}`),
+  renameChat: (id: string, name: string) => call<Chat>('PATCH', `/chats/${id}`, { name }),
+  addToChat: (id: string, userIds: string[]) => call<Chat>('POST', `/chats/${id}/members`, { userIds }),
+  leaveChat: (id: string) => call<void>('DELETE', `/chats/${id}/members/me`),
+  chatMessages: (id: string, before?: string) => call<Message[]>('GET', `/chats/${id}/messages${q({ before })}`),
+  sendToChat: (id: string, body: string, attachments: Attachment[]) => call<Message>('POST', `/chats/${id}/messages`, { body, attachments }),
+  readChat: (id: string) => call<void>('POST', `/chats/${id}/read`),
+
+  servers: () => call<Server[]>('GET', '/servers'),
+  discoverServers: (query = '') => call<Server[]>('GET', `/servers/discover${q({ q: query })}`),
+  createServer: (body: { name: string; description: string; open: boolean }) => call<Server>('POST', '/servers', body),
+  server: (id: string) => call<Server>('GET', `/servers/${id}`),
+  updateServer: (id: string, body: { name: string; description: string; open: boolean }) => call<Server>('PATCH', `/servers/${id}`, body),
+  deleteServer: (id: string) => call<void>('DELETE', `/servers/${id}`),
+  joinServer: (id: string) => call<Server>('POST', `/servers/${id}/join`),
+  leaveServer: (id: string) => call<void>('POST', `/servers/${id}/leave`),
+  serverMembers: (id: string) => call<(User & { role: Server['role'] })[]>('GET', `/servers/${id}/members`),
+  addToServer: (id: string, userIds: string[]) => call<void>('POST', `/servers/${id}/members`, { userIds }),
+  setServerRole: (id: string, userId: string, role: 'admin' | 'member') => call<void>('PUT', `/servers/${id}/members/${userId}`, { role }),
+  removeFromServer: (id: string, userId: string) => call<void>('DELETE', `/servers/${id}/members/${userId}`),
+  createChannel: (serverId: string, name: string) => call<Channel>('POST', `/servers/${serverId}/channels`, { name }),
+  renameChannel: (id: string, name: string) => call<void>('PATCH', `/channels/${id}`, { name }),
+  deleteChannel: (id: string) => call<void>('DELETE', `/channels/${id}`),
+  channelMessages: (id: string, before?: string) => call<Message[]>('GET', `/channels/${id}/messages${q({ before })}`),
+  sendToChannel: (id: string, body: string, attachments: Attachment[]) => call<Message>('POST', `/channels/${id}/messages`, { body, attachments }),
+
+  message: (id: string) => call<Message>('GET', `/messages/${id}`),
+  editMessage: (id: string, body: string) => call<Message>('PATCH', `/messages/${id}`, { body }),
+  deleteMessage: (id: string) => call<void>('DELETE', `/messages/${id}`),
+
+  posts: (params: { kind?: PostKind; following?: boolean; author?: string; before?: string }) => call<Post[]>('GET', `/posts${q(params)}`),
+  createPost: (body: { kind: PostKind; title?: string; body: string; attachments: Attachment[]; public?: boolean; replyTo?: string }) =>
+    call<Post>('POST', '/posts', body),
+  post: (id: string) => call<{ post: Post; replies: Post[] }>('GET', `/posts/${id}`),
+  deletePost: (id: string) => call<void>('DELETE', `/posts/${id}`),
+  like: (id: string, on: boolean) => call<{ likes: number; liked: boolean }>('PUT', `/posts/${id}/like`, { on }),
+
+  gifFavourites: () => call<Gif[]>('GET', '/gifs/favourites'),
+  favouriteGif: (gif: Gif, on: boolean) => call<void>('PUT', '/gifs/favourites', { gif, on }),
+
+  /** Uploads a file: a picture, a voice message or a video. */
+  upload: (kind: 'image' | 'voice' | 'video', file: Blob, duration?: number) =>
+    call<Attachment & { id: string }>('POST', `/media${q({ kind, duration: duration ? duration.toFixed(1) : undefined })}`, file, {
+      headers: { 'Content-Type': file.type.split(';')[0] || 'application/octet-stream' },
+    }),
+}
+
+/** The newest messages come first from the API: oldest first for showing. */
+export const oldestFirst = <T extends { createdAt: string }>(list: T[]) =>
+  [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
