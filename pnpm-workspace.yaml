@@ -1,0 +1,2 @@
+minimumReleaseAgeExclude:
+  - '@thekestongroup/ui@0.12.0 || 0.13.1 || 0.15.0 || 0.16.0 || 0.24.0'

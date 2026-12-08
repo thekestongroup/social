@@ -1,0 +1,14 @@
+@import "tailwindcss";
+@import "@thekestongroup/ui/theme.css";
+
+/* Keston Social's accent: a placeholder until it has a logo. */
+:root {
+  --color-accent: light-dark(#c2410c, #d9531e);
+  --color-accent-contrast: #ffffff;
+  --color-accent-fg: light-dark(#c2410c, #ff9a6b);
+  --color-focus: var(--color-accent-fg);
+}
+
+body {
+  @apply bg-background font-sans text-ink antialiased;
+}
