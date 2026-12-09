@@ -1,6 +1,8 @@
 // Keston Social: the web app and its API (/api) in one container.
 //
-//	keston-social serve         run it (migrating the database first)
+//	keston-social serve         run it (migrating the database first); it
+//	                            processes videos too, unless KESTON_SOCIAL_WORKER=off
+//	keston-social worker        only process videos (internal/worker)
 //	keston-social healthcheck   for Docker: exits 0 when it's running
 package main
 
@@ -25,6 +27,7 @@ import (
 	"github.com/thekestongroup/social/api/internal/media"
 	"github.com/thekestongroup/social/api/internal/store"
 	"github.com/thekestongroup/social/api/internal/web"
+	"github.com/thekestongroup/social/api/internal/worker"
 )
 
 func main() {
@@ -40,10 +43,16 @@ func main() {
 			fatal(err)
 		}
 		serve(cfg)
+	case "worker":
+		cfg, err := config.Load()
+		if err != nil {
+			fatal(err)
+		}
+		work(cfg)
 	case "healthcheck":
 		healthcheck()
 	default:
-		fatal(errors.New("unknown command " + cmd + " (serve, healthcheck)"))
+		fatal(errors.New("unknown command " + cmd + " (serve, worker, healthcheck)"))
 	}
 }
 
@@ -70,6 +79,17 @@ func serve(cfg *config.Config) {
 	}
 	hub := live.New(pool)
 	go hub.Run(ctx)
+	working := make(chan struct{})
+	if cfg.Worker != "off" {
+		if wk, err := worker.New(st, files); err != nil {
+			slog.Warn("videos won't be processed: ffmpeg isn't installed", "error", err)
+			close(working)
+		} else {
+			go func() { wk.Run(ctx); close(working) }()
+		}
+	} else {
+		close(working)
+	}
 
 	// Social's settings, for organisations to set in Keston Admin.
 	if cfg.ClientSecret != "" {
@@ -120,6 +140,34 @@ func serve(cfg *config.Config) {
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
+	// Let the worker hand back a video it was part-way through.
+	select {
+	case <-working:
+	case <-shutdown.Done():
+	}
+}
+
+// work only processes videos, until stopped.
+func work(cfg *config.Config) {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		fatal(err)
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		fatal(err)
+	}
+	files, err := media.Open(cfg.Media)
+	if err != nil {
+		fatal(err)
+	}
+	wk, err := worker.New(store.New(pool), files)
+	if err != nil {
+		fatal(err)
+	}
+	wk.Run(ctx)
 }
 
 type statusWriter struct {

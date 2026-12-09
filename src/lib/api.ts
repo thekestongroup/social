@@ -54,6 +54,20 @@ export interface Attachment {
   width?: number
   height?: number
   title?: string
+  /** A processed video: its HLS stream (sizes for every connection). */
+  stream?: string
+  /** A processed video's poster picture. */
+  poster?: string
+  /** The video is still being processed: it plays as uploaded meanwhile. */
+  processing?: boolean
+}
+
+/** An upload sent in parts (videos): see lib/upload. */
+export interface Upload {
+  id: string
+  partSize: number
+  parts: number
+  received: number[]
 }
 
 export interface Message {
@@ -190,6 +204,7 @@ async function call<T>(method: string, path: string, body?: unknown, init: Reque
       method,
       headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
+      signal: init.signal,
     })
   }
   let res = await send(await token())
@@ -290,6 +305,12 @@ export const api = {
   favouriteGif: (gif: Gif, on: boolean) => call<void>('PUT', '/gifs/favourites', { gif, on }),
 
   /** Uploads a file: a picture, a voice message or a video. */
+  startUpload: (info: { kind: 'video'; contentType: string; size: number; duration?: number; width?: number; height?: number }) =>
+    call<Upload>('POST', '/uploads', info),
+  uploadStatus: (id: string) => call<Upload>('GET', `/uploads/${id}`),
+  uploadPart: (id: string, n: number, part: Blob, signal?: AbortSignal) =>
+    call<void>('PUT', `/uploads/${id}/parts/${n}`, part, { headers: { 'Content-Type': 'application/octet-stream' }, signal }),
+  completeUpload: (id: string) => call<Attachment & { id: string }>('POST', `/uploads/${id}/complete`),
   upload: (kind: 'image' | 'voice' | 'video', file: Blob, info: { duration?: number; width?: number; height?: number } = {}) =>
     call<Attachment & { id: string }>(
       'POST',

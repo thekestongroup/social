@@ -6,6 +6,7 @@ import { Upload } from '@lucide/vue'
 import { Button, Input, InputTextArea, Progress, Slideover, Switch, useNotifications } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
 import { api, type Post } from '../lib/api'
+import { uploadVideo } from '../lib/upload'
 import { me } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
@@ -23,6 +24,9 @@ const file = ref<File>()
 const mediaId = ref<string>()
 const duration = ref<number>()
 const uploading = ref(false)
+const sent = ref(0)
+const total = ref(0)
+let stop: AbortController | undefined
 const uploadError = ref('')
 const posting = ref<'idle' | 'loading'>('idle')
 const input = ref<HTMLInputElement>()
@@ -46,17 +50,27 @@ async function picked(e: Event) {
     uploadError.value = t('upload.shortTooLong')
     return
   }
+  stop?.abort()
+  const mine = (stop = new AbortController())
   uploading.value = true
+  sent.value = 0
+  total.value = f.size
   try {
-    mediaId.value = (await api.upload('video', f, info)).id
+    const up = await uploadVideo(f, info, (s, n) => ((sent.value = s), (total.value = n)), mine.signal)
+    if (mine === stop) mediaId.value = up.id
   } catch (err) {
-    uploadError.value = err instanceof Error ? err.message : String(err)
+    if (mine === stop) uploadError.value = err instanceof Error ? err.message : String(err)
   } finally {
-    uploading.value = false
+    if (mine === stop) uploading.value = false
   }
 }
 
+const percent = computed(() => (total.value ? Math.floor((sent.value / total.value) * 100) : 0))
+
 function reset() {
+  stop?.abort()
+  stop = undefined
+  uploading.value = false
   title.value = body.value = ''
   file.value = mediaId.value = duration.value = undefined
   if (preview.value) URL.revokeObjectURL(preview.value)
@@ -102,7 +116,11 @@ async function post() {
         <Button type="button" @click="input?.click()">
           <Upload class="size-4" aria-hidden="true" /> {{ file ? t('upload.chooseDifferent') : t('upload.choose') }}
         </Button>
-        <Progress v-if="uploading" :label="t('upload.uploading')" />
+        <div v-if="uploading" class="flex flex-col gap-1">
+          <Progress :value="percent" :max="100" :label="t('upload.uploading')" />
+          <p class="text-sm text-ink/65" aria-live="polite">{{ t('upload.progress', { percent }) }}</p>
+        </div>
+        <p v-else-if="mediaId" class="text-sm text-ink/65">{{ t('upload.processingNote') }}</p>
         <p v-if="uploadError" class="text-sm text-red-fg" role="alert">{{ uploadError }}</p>
         <Input v-if="kind === 'video'" v-model="title" :label="t('upload.title')" :max-length="150" />
         <InputTextArea v-model="body" :label="kind === 'video' ? t('upload.description') : t('upload.caption')" :max-length="2000" />

@@ -172,6 +172,9 @@ importers:
       '@thekestongroup/ui':
         specifier: ^0.27.0
         version: 0.27.0(@floating-ui/dom@1.8.0)(vue-i18n@11.4.25(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))
+      hls.js:
+        specifier: ^1.7.4
+        version: 1.7.4
       oidc-client-ts:
         specifier: ^3.5.0
         version: 3.5.0
@@ -796,6 +799,9 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
+
+  hls.js@1.7.4:
+    resolution: {integrity: sha512-3GlxGdPvT2YHvQYOt+yOzT/DEior/qJVNIylHA77kgeoBTdQQqi70GwefNEUmHQeNGyjC8U62+bruqW/Tpm+tg==}
 
   hookable@5.5.3:
     resolution: {integrity: sha512-Yc+BQe8SvoXH1643Qez1zqLRmbA5rCL+sSmk6TVos0LWVfNIB7PGncdlId77WzLGSIB5KaWgTaNTs2lNVEI6VQ==}
@@ -1749,6 +1755,8 @@ snapshots:
     optional: true
 
   graceful-fs@4.2.12: {}
+
+  hls.js@1.7.4: {}
 
   hookable@5.5.3: {}
 

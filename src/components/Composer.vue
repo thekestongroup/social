@@ -3,7 +3,7 @@
 // upload as soon as they're picked, so sending is quick. Used for messages
 // (chats and channels) and posts.
 import { ImagePlus, SendHorizontal, Video, X } from '@lucide/vue'
-import { ActionList, Avatar, Button, Card, InputTextArea, Spinner, useNotifications, type ActionListItem } from '@thekestongroup/ui'
+import { ActionList, Avatar, Button, Card, InputTextArea, Progress, Spinner, useNotifications, type ActionListItem } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
 import { displayName } from '../lib/nicknames'
@@ -11,6 +11,7 @@ import { caretOffset } from '../lib/caret'
 import { useKeyboard } from '../lib/keyboard'
 import { mentionAt } from '../lib/richtext'
 import { videoInfo } from '../lib/videoInfo'
+import { uploadVideo } from '../lib/upload'
 import { avatarOf, me } from '../lib/session'
 import GifPicker from './GifPicker.vue'
 import VoiceRecorder from './VoiceRecorder.vue'
@@ -51,6 +52,8 @@ interface Pending {
   name: string
   uploaded?: Attachment
   error?: string
+  /** How much of a video has gone, 0 to 1. */
+  progress?: number
 }
 
 const { notify } = useNotifications()
@@ -90,7 +93,11 @@ async function add(kind: 'image' | 'voice' | 'video', file: Blob, name: string, 
   const item = pending.value[pending.value.length - 1]
   try {
     const info = kind === 'video' ? await videoInfo(file) : { duration }
-    const up = await api.upload(kind, file, info)
+    // Videos go in parts (big ones, slow connections); the rest in one go.
+    const up =
+      kind === 'video' && file instanceof File
+        ? await uploadVideo(file, info, (sent, total) => (item.progress = sent / total))
+        : await api.upload(kind, file, info)
     item.uploaded = { kind, mediaId: up.id, url: up.url, contentType: up.contentType, duration: info.duration, width: up.width || undefined, height: up.height || undefined }
   } catch (e) {
     item.error = e instanceof Error ? e.message : String(e)
@@ -291,7 +298,14 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
         <span class="max-w-40 truncate">
           {{ p.kind === 'voice' ? t('composer.voice', { time: seconds(p.uploaded?.duration) }) : p.name }}
         </span>
-        <Spinner v-if="!p.uploaded && !p.error" :label="t('upload.uploading')" />
+        <Progress
+          v-if="!p.uploaded && !p.error && p.progress !== undefined"
+          :value="Math.round(p.progress * 100)"
+          :max="100"
+          :label="t('upload.uploading')"
+          class="w-16"
+        />
+        <Spinner v-else-if="!p.uploaded && !p.error" :label="t('upload.uploading')" />
         <span v-if="p.error" class="text-xs text-red-fg" role="alert">{{ p.error }}</span>
         <Button variant="ghost" size="sm" square type="button" class="absolute top-1 right-1" :aria-label="t('composer.remove', { name: p.name })" @click="remove(p)">
           <X class="size-3.5" aria-hidden="true" />

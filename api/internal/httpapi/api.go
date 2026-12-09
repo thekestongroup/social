@@ -119,11 +119,16 @@ func (a *API) Handler() http.Handler {
 	h("DELETE /api/messages/{id}/reactions/{emoji}", a.reactToMessage)
 
 	h("POST /api/media", a.upload)
+	h("POST /api/uploads", a.startUpload)
+	h("GET /api/uploads/{id}", a.uploadStatus)
+	h("PUT /api/uploads/{id}/parts/{n}", a.uploadPart)
+	h("POST /api/uploads/{id}/complete", a.completeUpload)
 	h("GET /api/gifs/favourites", a.gifFavourites)
 	h("PUT /api/gifs/favourites", a.favouriteGif)
 	h("GET /api/events", a.events)
 
 	mux.HandleFunc("GET /media/{id}", a.serveMedia)
+	mux.HandleFunc("GET /media/{id}/{token}/{file...}", a.serveMediaFile)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not_found", "nothingHere", "There's nothing here.", nil)
 	})

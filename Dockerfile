@@ -20,11 +20,15 @@ COPY api/go.mod api/go.sum ./
 RUN go mod download
 COPY api/cmd ./cmd
 COPY api/internal ./internal
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /keston-social ./cmd/keston-social
+# nodynamic: WebP (internal/media) built in, not loaded from the system.
+RUN CGO_ENABLED=0 go build -tags nodynamic -trimpath -ldflags="-s -w" -o /keston-social ./cmd/keston-social
 
-# ── 3. Run it: no shell, no package manager, a non-root user ────────────────
-# Settings come from the environment: see api/internal/config.
-FROM gcr.io/distroless/static-debian12:nonroot
+# ── 3. Run it, with ffmpeg (videos are processed: api/internal/worker), as a
+# non-root user. Settings come from the environment: see api/internal/config.
+FROM alpine:3.22
+RUN apk add --no-cache ffmpeg ca-certificates \
+ && adduser -D -H -u 65532 nonroot
+USER 65532:65532
 COPY --from=server /keston-social /keston-social
 COPY --from=build /app/dist /srv
 EXPOSE 8080

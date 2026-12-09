@@ -10,7 +10,7 @@ pnpm build
 cd api && KESTON_ID_URL=http://localhost:8080 KESTON_SOCIAL_DATABASE_URL=postgres://… KESTON_SOCIAL_WEB_DIR=../dist go run ./cmd/keston-social
 ```
 
-Settings come from environment variables (`api/internal/config`): `KESTON_SOCIAL_CLIENT_SECRET` declares Social's settings to Keston ID (organisations set them in Keston Admin), `KESTON_SOCIAL_GIPHY_KEY` turns on GIFs, and `KESTON_SOCIAL_MEDIA` is where uploads go (`azure://<account>/<container>`, or a folder). `KESTON_UI_SRC` builds against a Keston UI checkout before it's released.
+Settings come from environment variables (`api/internal/config`): `KESTON_SOCIAL_CLIENT_SECRET` declares Social's settings to Keston ID (organisations set them in Keston Admin), `KESTON_SOCIAL_GIPHY_KEY` turns on GIFs, and `KESTON_SOCIAL_MEDIA` is where uploads go (`azure://<account>/<container>`, or a folder). Uploaded videos are processed into an HLS ladder with ffmpeg (`api/internal/worker`): `serve` does it too unless `KESTON_SOCIAL_WORKER=off`, in which case run `keston-social worker` separately; `KESTON_SOCIAL_X264_PRESET` sets the encoder speed (default `veryfast`). `KESTON_UI_SRC` builds against a Keston UI checkout before it's released.
 
 All the text is in `src/locales/en.json`, and the server's errors carry a `key` the app shows from there.
 

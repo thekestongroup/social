@@ -30,3 +30,6 @@ connection?.addEventListener('change', check)
 
 /** Load pictures and videos without being asked. */
 export const loadMedia = computed(() => mediaLoading.value === 'always' || (mediaLoading.value === 'auto' && !slow.value))
+
+/** The connection's slow, or the browser's saving data: videos start at their smallest size. */
+export const slowConnection = computed(() => slow.value)

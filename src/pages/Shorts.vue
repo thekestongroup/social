@@ -6,6 +6,7 @@ import { AsyncState, Avatar, Button, PageHeader } from '@thekestongroup/ui'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import UploadVideo from '../components/UploadVideo.vue'
+import VideoPlayer from '../components/VideoPlayer.vue'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count } from '../lib/session'
 import { displayName } from '../lib/nicknames'
@@ -79,7 +80,7 @@ async function posted(p: Post) {
     >
       <ol ref="list" class="flex h-[calc(100dvh-12rem)] snap-y snap-mandatory flex-col gap-4 overflow-y-auto" :aria-label="t('titles.shorts')">
         <li v-for="s in shorts" :key="s.id" class="relative aspect-9/16 h-full shrink-0 snap-start overflow-hidden rounded-xl bg-black">
-          <video :src="s.attachments[0]?.url" loop playsinline controls :preload="loadMedia ? 'metadata' : 'none'" class="size-full object-contain" />
+          <VideoPlayer v-if="s.attachments[0]" :video="s.attachments[0]" loop controls :preload="loadMedia ? 'metadata' : 'none'" class="size-full object-contain" />
           <div class="pointer-events-none absolute inset-x-0 bottom-14 flex items-end gap-3 p-4 text-white">
             <div class="pointer-events-auto flex min-w-0 flex-1 flex-col gap-1">
               <RouterLink :to="`/directory/${s.author.id}`" class="flex items-center gap-2 font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">
