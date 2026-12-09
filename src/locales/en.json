@@ -2,7 +2,10 @@
   "app": {
     "name": "Keston Social",
     "unavailable": "Keston Social isn't available",
-    "loading": "Loading Keston Social"
+    "loading": "Loading Keston Social",
+    "offline": "You're offline",
+    "offlineDescription": "Keston Social can't connect right now. It'll carry on by itself when you're back online.",
+    "tryAgain": "Try again"
   },
   "titles": {
     "page": "{page} – Keston Social",
@@ -160,7 +163,10 @@
     "gif": "GIF",
     "picture": "Picture",
     "voice": "Voice message",
-    "video": "Video"
+    "video": "Video",
+    "showPicture": "Show picture",
+    "showGif": "Show GIF",
+    "playVideo": "Load video"
   },
   "home": {
     "posted": "Posted",
@@ -383,12 +389,52 @@
     "description": "How Keston Social works for you.",
     "account": "Your account",
     "accountDescription": "Your name, username and profile picture are your Keston account's, the same in every Keston app.",
-    "manageAccount": "Manage your Keston account"
+    "manageAccount": "Manage your Keston account",
+    "thisDevice": "On this device",
+    "thisDeviceDescription": "These are saved on this device only.",
+    "mediaLoading": {
+      "label": "Pictures and videos",
+      "helper": "Holding them back saves data and makes Keston Social quicker on a slow connection. Their space is kept, so you can tap one to load it.",
+      "auto": "Automatic",
+      "autoDescription": "Load them, unless the connection is slow or your device is saving data",
+      "always": "Always load",
+      "alwaysDescription": "Load them straight away",
+      "tap": "Tap to load",
+      "tapDescription": "Only load one when you tap it"
+    }
   },
   "reactions": {
     "add": "Add a reaction",
     "reactWith": "React with {emoji}",
     "label": "{emoji}: {n} reaction | {emoji}: {n} reaction | {emoji}: {n} reactions",
     "couldntReact": "Couldn't react"
+  },
+  "pwa": {
+    "updateReady": "A new version of Keston Social is ready",
+    "updateDescription": "It's already downloaded. Switching takes a moment.",
+    "update": "Switch now"
+  },
+  "install": {
+    "useAsApp": "Use as an app",
+    "title": "Use Keston Social as an app",
+    "description": "Put it on your home screen. It opens full screen, straight away, and works well even on a slow connection.",
+    "installNow": "Install",
+    "orByHand": "Or do it yourself:",
+    "ios": {
+      "share": "Tap Share",
+      "shareDescription": "The square with an arrow pointing up. In Safari it's at the bottom of the screen, or under ••• on newer iPhones.",
+      "add": "Tap Add to Home Screen",
+      "addDescription": "Scroll down the list to find it. If you see Open as Web App, leave it on.",
+      "done": "Tap Add",
+      "doneDescription": "Keston Social is now on your home screen. Open it from there."
+    },
+    "android": {
+      "menu": "Tap the menu",
+      "menuDescription": "The ⋮ at the top right in Chrome, or ≡ at the bottom in Samsung Internet.",
+      "add": "Tap Install app or Add to Home screen",
+      "addDescription": "In Samsung Internet, tap Add page to, then Home screen.",
+      "done": "Tap Install",
+      "doneDescription": "Keston Social is now on your home screen. Open it from there."
+    }
   }
 }

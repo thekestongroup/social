@@ -227,8 +227,10 @@ func allowedType(kind, ct string) bool {
 	return false
 }
 
-// POST /api/media?kind=image|voice|video&duration=<seconds>, with the file as
-// the body (its Content-Type the file's). Returns {id, url}.
+// POST /api/media?kind=image|voice|video&duration=<seconds>&width=&height=,
+// with the file as the body (its Content-Type the file's). Returns {id, url,
+// width, height}. A picture's size is read from the file; a video's is as
+// the app measured it.
 func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 	kind := r.URL.Query().Get("kind")
 	max, ok := uploadLimits[kind]
@@ -251,11 +253,17 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 		duration = &f
 	}
 	m := &store.Media{OwnerID: c.user.ID, Kind: kind, ContentType: ct, Duration: duration}
+	if kind == "video" {
+		m.Width, m.Height = sizeParam(r, "width"), sizeParam(r, "height")
+	}
 	if err := a.st.CreateMedia(r.Context(), m); err != nil {
 		serverError(w, r, err)
 		return
 	}
 	counted := &countingReader{r: http.MaxBytesReader(w, r.Body, max)}
+	if kind == "image" {
+		counted.head = make([]byte, 0, media.HeadSize)
+	}
 	if err := a.files.Put(r.Context(), m.ID, ct, counted); err != nil {
 		_ = a.st.DeleteMedia(r.Context(), m.ID)
 		var tooBig *http.MaxBytesError
@@ -271,21 +279,41 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 		invalid(w, "fileEmpty", "That file is empty.")
 		return
 	}
-	if _, err := a.st.DB.Exec(r.Context(), `UPDATE media SET size = $2 WHERE id = $1`, m.ID, counted.n); err != nil {
+	if kind == "image" {
+		m.Width, m.Height = media.Dimensions(counted.head)
+	}
+	if _, err := a.st.DB.Exec(r.Context(), `UPDATE media SET size = $2, width = nullif($3, 0), height = nullif($4, 0) WHERE id = $1`,
+		m.ID, counted.n, m.Width, m.Height); err != nil {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": m.ID, "kind": kind, "contentType": ct, "url": a.signer.URL(m.ID)})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": m.ID, "kind": kind, "contentType": ct, "url": a.signer.URL(m.ID),
+		"width": m.Width, "height": m.Height})
 }
 
+// sizeParam: a width or height in the query, 0 if missing or silly.
+func sizeParam(r *http.Request, name string) int {
+	n, err := strconv.Atoi(r.URL.Query().Get(name))
+	if err != nil || n <= 0 || n > 20000 {
+		return 0
+	}
+	return n
+}
+
+// countingReader counts what's read, and keeps the start of it (up to
+// head's capacity) when head is set.
 type countingReader struct {
-	r io.Reader
-	n int64
+	r    io.Reader
+	n    int64
+	head []byte
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += int64(n)
+	if room := cap(c.head) - len(c.head); room > 0 {
+		c.head = append(c.head, p[:min(n, room)]...)
+	}
 	return n, err
 }
 

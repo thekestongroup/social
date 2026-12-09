@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Videos: everything you can see, newest first. Each opens on its own page,
 // with replies.
+import { loadMedia } from '../lib/dataSaver'
 import { MonitorPlay, Upload } from '@lucide/vue'
 import { AsyncState, Avatar, Card, PageHeader, RelativeTime } from '@thekestongroup/ui'
 import { onMounted, ref } from 'vue'
@@ -52,7 +53,7 @@ const length = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s
           <Card padding="none" class="h-full overflow-hidden">
             <RouterLink :to="`/posts/${v.id}`" class="group flex h-full flex-col focus-visible:outline-2 focus-visible:outline-focus">
               <div class="relative aspect-video bg-black">
-                <video :src="`${v.attachments[0]?.url}#t=0.5`" preload="metadata" muted class="size-full object-cover" aria-hidden="true" tabindex="-1" />
+                <video :src="`${v.attachments[0]?.url}#t=0.5`" :preload="loadMedia ? 'metadata' : 'none'" muted class="size-full object-cover" aria-hidden="true" tabindex="-1" />
                 <span v-if="v.attachments[0]?.duration" class="absolute right-2 bottom-2 rounded bg-black/75 px-1.5 py-0.5 text-xs text-white">
                   {{ length(v.attachments[0].duration) }}
                 </span>

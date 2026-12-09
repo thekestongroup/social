@@ -290,10 +290,15 @@ export const api = {
   favouriteGif: (gif: Gif, on: boolean) => call<void>('PUT', '/gifs/favourites', { gif, on }),
 
   /** Uploads a file: a picture, a voice message or a video. */
-  upload: (kind: 'image' | 'voice' | 'video', file: Blob, duration?: number) =>
-    call<Attachment & { id: string }>('POST', `/media${q({ kind, duration: duration ? duration.toFixed(1) : undefined })}`, file, {
-      headers: { 'Content-Type': file.type.split(';')[0] || 'application/octet-stream' },
-    }),
+  upload: (kind: 'image' | 'voice' | 'video', file: Blob, info: { duration?: number; width?: number; height?: number } = {}) =>
+    call<Attachment & { id: string }>(
+      'POST',
+      `/media${q({ kind, duration: info.duration ? info.duration.toFixed(1) : undefined, width: info.width ? String(info.width) : undefined, height: info.height ? String(info.height) : undefined })}`,
+      file,
+      {
+        headers: { 'Content-Type': file.type.split(';')[0] || 'application/octet-stream' },
+      },
+    ),
 }
 
 /** The newest messages come first from the API: oldest first for showing. */

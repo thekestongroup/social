@@ -10,6 +10,7 @@ import { displayName } from '../lib/nicknames'
 import { caretOffset } from '../lib/caret'
 import { useKeyboard } from '../lib/keyboard'
 import { mentionAt } from '../lib/richtext'
+import { videoInfo } from '../lib/videoInfo'
 import { avatarOf, me } from '../lib/session'
 import GifPicker from './GifPicker.vue'
 import VoiceRecorder from './VoiceRecorder.vue'
@@ -88,8 +89,9 @@ async function add(kind: 'image' | 'voice' | 'video', file: Blob, name: string, 
   pending.value.push(p)
   const item = pending.value[pending.value.length - 1]
   try {
-    const up = await api.upload(kind, file, duration)
-    item.uploaded = { kind, mediaId: up.id, url: up.url, contentType: up.contentType, duration }
+    const info = kind === 'video' ? await videoInfo(file) : { duration }
+    const up = await api.upload(kind, file, info)
+    item.uploaded = { kind, mediaId: up.id, url: up.url, contentType: up.contentType, duration: info.duration, width: up.width || undefined, height: up.height || undefined }
   } catch (e) {
     item.error = e instanceof Error ? e.message : String(e)
   }

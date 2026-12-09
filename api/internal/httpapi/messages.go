@@ -49,7 +49,8 @@ func (a *API) checkAttachments(ctx context.Context, authorID string, in []attach
 			if err != nil || m.OwnerID != authorID || m.Kind != at.Kind {
 				return nil, keyed{"notYourFile", "One of the files isn't one you uploaded."}
 			}
-			out = append(out, attachment{Kind: m.Kind, MediaID: m.ID, ContentType: m.ContentType, Duration: m.Duration})
+			out = append(out, attachment{Kind: m.Kind, MediaID: m.ID, ContentType: m.ContentType, Duration: m.Duration,
+				Width: m.Width, Height: m.Height})
 		case "gif":
 			if !giphyURL(at.URL) || (at.Preview != "" && !giphyURL(at.Preview)) {
 				return nil, keyed{"gifsFromGiphy", "GIFs come from Giphy."}
