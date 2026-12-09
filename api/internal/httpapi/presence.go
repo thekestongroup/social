@@ -55,8 +55,10 @@ func (a *API) presenceChanged(ctx context.Context, c *caller) {
 	a.hub.Publish(ctx, live.Event{To: ids, Type: "presence", UserID: c.user.ID})
 }
 
-// POST /api/me/presence {away}: the app's open but not in use (hidden, or
-// no input for 5 minutes), or in use again.
+// POST /api/me/presence: this device is in use (shown, with input in the
+// last few minutes), sent every 25 seconds while it is. Online while any of
+// their devices is; open but none in use for a little over a minute: away.
+// (An old app's {away: true} is ignored: one device can't speak for all.)
 func (a *API) setPresence(w http.ResponseWriter, r *http.Request, c *caller) {
 	var in struct {
 		Away bool `json:"away"`
@@ -64,13 +66,15 @@ func (a *API) setPresence(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	changed, err := a.st.SetAway(r.Context(), c.user.ID, in.Away)
-	if err != nil {
-		serverError(w, r, err)
-		return
-	}
-	if changed {
-		a.presenceChanged(r.Context(), c)
+	if !in.Away {
+		was, err := a.st.InUse(r.Context(), c.user.ID)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		if !was {
+			a.presenceChanged(r.Context(), c)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

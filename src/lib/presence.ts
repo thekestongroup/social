@@ -44,8 +44,11 @@ export function watchPresence(ids: (string | undefined)[]) {
 
 let started = false
 /**
- * Start: tell the server when the app's hidden or nobody's used it for 5
- * minutes (away), and when it's used again; follow others' changes.
+ * Start: while this device is in use (shown, with input in the last 5
+ * minutes), tell the server every 25 seconds. You're online while any of
+ * your devices is in use, and away when none has been for about a minute,
+ * so a phone in your pocket doesn't make you away on your computer.
+ * Also follow others' changes.
  */
 export function startPresence() {
   if (started) return
@@ -58,22 +61,26 @@ export function startPresence() {
     if (wanted.size && document.visibilityState === 'visible') fetchSoon(wanted)
   }, 60_000)
 
-  let away = false
-  let idle: ReturnType<typeof setTimeout> | undefined
-  const set = (v: boolean) => {
-    if (v === away) return
-    away = v
-    api.setAway(v).catch(() => undefined)
+  let lastInput = Date.now()
+  let lastSent = 0
+  const inUse = () => document.visibilityState === 'visible' && Date.now() - lastInput < 5 * 60_000
+  const tell = (force = false) => {
+    if (!inUse() || (!force && Date.now() - lastSent < 20_000)) return
+    lastSent = Date.now()
+    api.inUse().catch(() => undefined)
   }
   const used = () => {
-    clearTimeout(idle)
-    idle = setTimeout(() => set(true), 5 * 60_000)
-    if (document.visibilityState === 'visible') set(false)
+    const wasIdle = Date.now() - lastInput >= 5 * 60_000
+    lastInput = Date.now()
+    tell(wasIdle)
   }
-  for (const ev of ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const) window.addEventListener(ev, used, { passive: true })
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart'] as const) window.addEventListener(ev, used, { passive: true })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') set(true)
-    else used()
+    if (document.visibilityState === 'visible') {
+      lastInput = Date.now()
+      tell(true)
+    }
   })
-  used()
+  setInterval(() => tell(true), 25_000)
+  tell(true)
 }

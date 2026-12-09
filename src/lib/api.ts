@@ -286,7 +286,8 @@ export const api = {
   privacy: () => call<Privacy>('GET', '/me/privacy'),
   setPrivacy: (change: Partial<Omit<Privacy, 'personal'>>) => call<Privacy>('PUT', '/me/privacy', change),
   presence: (ids: string[]) => call<Presence[]>('GET', `/presence${q({ ids: ids.join(',') })}`),
-  setAway: (away: boolean) => call<void>('POST', '/me/presence', { away }),
+  /** This device is in use (every 25 seconds while it is). */
+  inUse: () => call<void>('POST', '/me/presence', { away: false }),
   pushKey: () => call<{ publicKey: string }>('GET', '/push'),
   subscribePush: (subscription: PushSubscriptionJSON) => call<void>('POST', '/push/subscriptions', subscription),
   unsubscribePush: (endpoint: string) => call<void>('DELETE', '/push/subscriptions', { endpoint }),

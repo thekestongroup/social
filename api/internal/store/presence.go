@@ -56,15 +56,21 @@ func (s *Store) Active(ctx context.Context, userID string) (wasOnline bool, err 
 
 // Offline: userID closed Keston Social (on every device this replica knows of).
 func (s *Store) Offline(ctx context.Context, userID string) error {
-	_, err := s.DB.Exec(ctx, `UPDATE users SET active_at = now(), online_until = now(), away = false WHERE id = $1`, userID)
+	_, err := s.DB.Exec(ctx, `UPDATE users SET active_at = now(), online_until = now() WHERE id = $1`, userID)
 	return err
 }
 
-// SetAway: open, but not in use (or in use again). changed: it wasn't already.
-func (s *Store) SetAway(ctx context.Context, userID string, away bool) (changed bool, err error) {
-	tag, err := s.DB.Exec(ctx, `UPDATE users SET away = $2, active_at = CASE WHEN $2 THEN active_at ELSE now() END
-		WHERE id = $1 AND away <> $2`, userID, away)
-	return tag.RowsAffected() > 0, err
+// InUseFor: how long one "in use" from any device keeps someone online
+// rather than away (the app says so every 25 seconds while it is).
+const InUseFor = 70 * time.Second
+
+// InUse: one of userID's devices is in use. wasInUse: one already was (so
+// nobody needs telling).
+func (s *Store) InUse(ctx context.Context, userID string) (wasInUse bool, err error) {
+	err = s.DB.QueryRow(ctx, `UPDATE users u SET active_at = now(), used_until = now() + $2::interval
+		FROM (SELECT used_until FROM users WHERE id = $1) old
+		WHERE u.id = $1 RETURNING coalesce(old.used_until > now(), false)`, userID, InUseFor.String()).Scan(&wasInUse)
+	return wasInUse, notFound(err)
 }
 
 // Presence: someone's online status, as a viewer may see it.
@@ -84,7 +90,7 @@ func (s *Store) PresenceOf(ctx context.Context, viewer *User, ids []string) ([]P
 	if len(ids) == 0 || viewer.SharesPresence() == LastSeenNoOne {
 		return []Presence{}, nil
 	}
-	rows, err := s.DB.Query(ctx, `SELECT `+userColumns+`, u.active_at, coalesce(u.online_until > now(), false), u.away,
+	rows, err := s.DB.Query(ctx, `SELECT `+userColumns+`, u.active_at, coalesce(u.online_until > now(), false), coalesce(u.used_until <= now(), true),
 			`+fmt.Sprintf(mutual, "$1", "u.id")+`,
 			EXISTS (SELECT 1 FROM chat_members a JOIN chat_members b ON b.chat_id = a.chat_id
 				WHERE a.user_id = $1 AND b.user_id = u.id)
