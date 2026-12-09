@@ -2,9 +2,10 @@
 // What's attached to a message or post: pictures, GIFs, voice messages and
 // videos. Each keeps its own shape and space before it loads; on a slow
 // connection (or if you've said so in Settings) pictures and videos wait
-// until you tap them.
+// until you tap them. Until a picture's loaded, a very blurry version of it
+// shows (Keston UI's Picture), which fades away as it arrives.
 import { ImageIcon, Play } from '@lucide/vue'
-import { Button } from '@thekestongroup/ui'
+import { Button, Picture } from '@thekestongroup/ui'
 import { computed, reactive } from 'vue'
 import type { Attachment } from '../lib/api'
 import { loadMedia } from '../lib/dataSaver'
@@ -50,14 +51,13 @@ const sizes = computed(() =>
            fill their cell, at their own shape when it's known. -->
       <div v-for="(a, i) in pictures" :key="i" :class="['group relative', a.kind === 'gif' && 'w-fit max-w-full']">
         <a
-          v-if="showing(a)"
+          v-if="a.kind === 'gif' && showing(a)"
           :href="a.url"
           target="_blank"
           rel="noopener"
           class="block overflow-hidden rounded-lg bg-surface-muted focus-visible:outline-2 focus-visible:outline-focus"
         >
           <img
-            v-if="a.kind === 'gif'"
             :src="a.url"
             :alt="a.title || t('attachments.gif')"
             :width="a.width || undefined"
@@ -65,29 +65,49 @@ const sizes = computed(() =>
             :class="['block h-auto w-auto max-w-full', compact ? 'max-h-64' : 'max-h-96']"
             loading="lazy"
           />
-          <img
-            v-else
+        </a>
+        <a
+          v-else-if="a.kind === 'image' && showing(a)"
+          :href="a.url"
+          target="_blank"
+          rel="noopener"
+          class="block overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          <Picture
             :src="resizable(a) ? sized(a, 1280) : a.url"
             :srcset="srcset(a)"
             :sizes="resizable(a) ? sizes : undefined"
             :alt="t('attachments.picture')"
             :width="a.width || undefined"
             :height="a.height || undefined"
-            :style="{ aspectRatio: ratio(a) }"
-            :class="['w-full object-cover', compact ? 'max-h-64' : 'max-h-[32rem]']"
-            loading="lazy"
-            decoding="async"
+            :placeholder="a.placeholder"
+            :class="['w-full', compact ? 'max-h-64' : 'max-h-[32rem]']"
           />
         </a>
+        <!-- Held back: its blurry version (or a plain space), to tap to load. -->
+        <Picture
+          v-else-if="a.kind === 'image'"
+          alt=""
+          :width="a.width || undefined"
+          :height="a.height || undefined"
+          :placeholder="a.placeholder"
+          :style="a.width || a.placeholder ? undefined : { aspectRatio: '4 / 3' }"
+          :class="['w-full rounded-lg', compact ? 'max-h-64' : 'max-h-[32rem]']"
+        >
+          <Button size="sm" @click="shown.add(a)">
+            <template #leading><ImageIcon /></template>
+            {{ t('attachments.showPicture') }}
+          </Button>
+        </Picture>
         <div
           v-else
           class="flex items-center justify-center overflow-hidden rounded-lg bg-surface-muted"
-          :style="{ aspectRatio: ratio(a) ?? '4 / 3', width: a.kind === 'gif' && a.width ? `min(${a.width}px, 100%)` : undefined }"
+          :style="{ aspectRatio: ratio(a) ?? '4 / 3', width: a.width ? `min(${a.width}px, 100%)` : undefined }"
           :class="compact ? 'max-h-64' : 'max-h-[32rem]'"
         >
           <Button size="sm" @click="shown.add(a)">
             <template #leading><ImageIcon /></template>
-            {{ a.kind === 'gif' ? t('attachments.showGif') : t('attachments.showPicture') }}
+            {{ t('attachments.showGif') }}
           </Button>
         </div>
         <GifStar v-if="a.kind === 'gif' && a.url && showing(a)" :gif="gifOf(a)" />
@@ -104,17 +124,20 @@ const sizes = computed(() =>
         :style="{ aspectRatio: ratio(a) }"
         :class="['w-full rounded-lg bg-black', compact ? 'max-h-64 max-w-sm' : 'max-h-[32rem]']"
       />
-      <div
+      <Picture
         v-else
-        class="flex w-full items-center justify-center rounded-lg bg-black"
-        :style="{ aspectRatio: ratio(a) ?? '16 / 9' }"
-        :class="compact ? 'max-h-64 max-w-sm' : 'max-h-[32rem]'"
+        alt=""
+        :width="a.width || undefined"
+        :height="a.height || undefined"
+        :placeholder="a.placeholder"
+        :style="a.width || a.placeholder ? undefined : { aspectRatio: '16 / 9' }"
+        :class="['w-full rounded-lg bg-black', compact ? 'max-h-64 max-w-sm' : 'max-h-[32rem]']"
       >
         <Button size="sm" @click="shown.add(a)">
           <template #leading><Play /></template>
           {{ t('attachments.playVideo') }}
         </Button>
-      </div>
+      </Picture>
     </template>
   </div>
 </template>

@@ -91,6 +91,8 @@ export interface Attachment {
   stream?: string
   /** A processed video's poster picture. */
   poster?: string
+  /** A ThumbHash of the picture (or video poster): a very blurry version shows while it loads. */
+  placeholder?: string
   /** The video is still being processed: it plays as uploaded meanwhile. */
   processing?: boolean
 }
