@@ -91,6 +91,29 @@ func (s *Store) ChatMemberIDs(ctx context.Context, chatID string) ([]string, err
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
+// UnreadCounts: how many unread messages each of userIDs has in all their
+// chats (for the number on the app's icon). Anyone left out has none.
+func (s *Store) UnreadCounts(ctx context.Context, userIDs []string) (map[string]int, error) {
+	rows, err := s.DB.Query(ctx, `SELECT me.user_id::text, count(*) FROM chat_members me
+		JOIN messages m ON m.chat_id = me.chat_id AND m.created_at > me.read_at AND m.author_id <> me.user_id
+			AND m.deleted_at IS NULL
+		WHERE me.user_id = ANY($1::uuid[]) GROUP BY 1`, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
 // Chats: userID's chats, most recently active first.
 func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 	rows, err := s.DB.Query(ctx, `SELECT c.id, c.name, c.is_group, c.active_at,

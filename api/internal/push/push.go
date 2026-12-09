@@ -38,6 +38,9 @@ type Notification struct {
 	// replaces it (one per chat).
 	URL string `json:"url"`
 	Tag string `json:"tag"`
+	// Their unread messages in all chats, for the number on the app's icon
+	// (each person's own).
+	Badge int `json:"badge"`
 }
 
 type Sender struct {
@@ -78,8 +81,13 @@ func (s *Sender) Send(userIDs []string, n Notification) {
 			slog.Warn("push targets", "error", err)
 			return
 		}
-		payload, _ := json.Marshal(n)
+		unread, err := s.st.UnreadCounts(ctx, userIDs)
+		if err != nil {
+			slog.Warn("push unread counts", "error", err)
+		}
 		for _, sub := range subs {
+			n.Badge = unread[sub.UserID]
+			payload, _ := json.Marshal(n)
 			if gone := s.deliver(ctx, sub, payload); gone {
 				_ = s.st.DeletePush(ctx, sub.Endpoint, "")
 			}

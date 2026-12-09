@@ -9,6 +9,8 @@ import { displayName } from './nicknames'
  */
 export const me = ref<Me>()
 export const chats = ref<Chat[]>([])
+/** The chats have loaded (so no unread messages means none). */
+export const chatsLoaded = ref(false)
 export const servers = ref<Server[]>([])
 
 export async function loadMe() {
@@ -17,6 +19,7 @@ export async function loadMe() {
 
 export async function loadChats() {
   chats.value = await api.chats()
+  chatsLoaded.value = true
 }
 
 export async function loadServers() {
