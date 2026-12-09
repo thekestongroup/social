@@ -53,7 +53,17 @@ const length = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s
           <Card padding="none" class="h-full overflow-hidden">
             <RouterLink :to="`/posts/${v.id}`" class="group flex h-full flex-col focus-visible:outline-2 focus-visible:outline-focus">
               <div class="relative aspect-video bg-black">
-                <video :src="`${v.attachments[0]?.url}#t=0.5`" :preload="loadMedia ? 'metadata' : 'none'" muted class="size-full object-cover" aria-hidden="true" tabindex="-1" />
+                <!-- The poster, once the video's processed (a small picture,
+                     rather than the start of the video). -->
+                <img
+                  v-if="v.attachments[0]?.poster"
+                  :src="loadMedia ? v.attachments[0].poster : undefined"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  class="size-full object-cover"
+                />
+                <video v-else :src="`${v.attachments[0]?.url}#t=0.5`" :preload="loadMedia ? 'metadata' : 'none'" muted class="size-full object-cover" aria-hidden="true" tabindex="-1" />
                 <span v-if="v.attachments[0]?.duration" class="absolute right-2 bottom-2 rounded bg-black/75 px-1.5 py-0.5 text-xs text-white">
                   {{ length(v.attachments[0].duration) }}
                 </span>

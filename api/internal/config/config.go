@@ -29,6 +29,14 @@ type Config struct {
 	GiphyKey string
 	// The built web app.
 	WebDir string
+	// Whether "serve" also processes uploaded videos (internal/worker):
+	// "on" (the default, when ffmpeg is installed) or "off" (when a separate
+	// "keston-social worker" does it).
+	Worker string
+	// The Azure Container Apps job that processes videos (its resource ID),
+	// started when a video's uploaded. Blank: none (serve does it, or a
+	// separate "keston-social worker").
+	WorkerJob string
 }
 
 func Load() (*Config, error) {
@@ -42,6 +50,8 @@ func Load() (*Config, error) {
 		ClientSecret:  os.Getenv("KESTON_SOCIAL_CLIENT_SECRET"),
 		GiphyKey:      os.Getenv("KESTON_SOCIAL_GIPHY_KEY"),
 		WebDir:        env("KESTON_SOCIAL_WEB_DIR", "/srv"),
+		Worker:        env("KESTON_SOCIAL_WORKER", "on"),
+		WorkerJob:     os.Getenv("KESTON_SOCIAL_WORKER_JOB"),
 	}
 	if c.IDInternalURL == "" {
 		c.IDInternalURL = c.IDURL

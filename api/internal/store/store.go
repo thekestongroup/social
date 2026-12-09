@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -257,36 +256,4 @@ func (s *Store) FollowCounts(ctx context.Context, viewer, id string) (FollowCoun
 		EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2)`, viewer, id).
 		Scan(&c.Followers, &c.Following, &c.Followed)
 	return c, err
-}
-
-// ── Media ───────────────────────────────────────────────────────────────
-
-type Media struct {
-	ID          string    `json:"id"`
-	OwnerID     string    `json:"-"`
-	Kind        string    `json:"kind"`
-	ContentType string    `json:"contentType"`
-	Size        int64     `json:"size"`
-	Duration    *float32  `json:"duration,omitempty"`
-	Width       int       `json:"width,omitempty"`
-	Height      int       `json:"height,omitempty"`
-	CreatedAt   time.Time `json:"-"`
-}
-
-func (s *Store) CreateMedia(ctx context.Context, m *Media) error {
-	return s.DB.QueryRow(ctx, `INSERT INTO media (owner_id, kind, content_type, size, duration) VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, created_at`, m.OwnerID, m.Kind, m.ContentType, m.Size, m.Duration).Scan(&m.ID, &m.CreatedAt)
-}
-
-func (s *Store) Media(ctx context.Context, id string) (*Media, error) {
-	var m Media
-	err := s.DB.QueryRow(ctx, `SELECT id, owner_id, kind, content_type, size, duration, coalesce(width, 0), coalesce(height, 0), created_at
-		FROM media WHERE id = $1`,
-		id).Scan(&m.ID, &m.OwnerID, &m.Kind, &m.ContentType, &m.Size, &m.Duration, &m.Width, &m.Height, &m.CreatedAt)
-	return &m, notFound(err)
-}
-
-func (s *Store) DeleteMedia(ctx context.Context, id string) error {
-	_, err := s.DB.Exec(ctx, `DELETE FROM media WHERE id = $1`, id)
-	return err
 }

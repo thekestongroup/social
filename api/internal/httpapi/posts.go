@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -25,11 +27,13 @@ import (
 // viewer sees them).
 func (a *API) linkPosts(ctx context.Context, viewer string, ps []store.Post) []store.Post {
 	var ids, postIDs []string
+	lists := make([]*json.RawMessage, len(ps))
 	for i := range ps {
-		ps[i].Attachments = a.withLinks(ps[i].Attachments)
+		lists[i] = &ps[i].Attachments
 		ids = append(ids, ps[i].MentionIDs...)
 		postIDs = append(postIDs, ps[i].ID)
 	}
+	a.withLinks(ctx, lists...)
 	people := a.people(ctx, ids)
 	reactions := a.reactions(ctx, store.OnPosts, postIDs, viewer)
 	for i := range ps {
@@ -254,7 +258,8 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	m := &store.Media{OwnerID: c.user.ID, Kind: kind, ContentType: ct, Duration: duration}
 	if kind == "video" {
-		m.Width, m.Height = sizeParam(r, "width"), sizeParam(r, "height")
+		// Processed after (internal/worker); it plays as it is until then.
+		m.Width, m.Height, m.Status = sizeParam(r, "width"), sizeParam(r, "height"), "processing"
 	}
 	if err := a.st.CreateMedia(r.Context(), m); err != nil {
 		serverError(w, r, err)
@@ -318,7 +323,8 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 // GET /media/<id>?e=…&s=…: a file, by its signed link. Supports ranges, so
-// videos and voice messages can be skipped through.
+// videos and voice messages can be skipped through. A picture with &w=<px>
+// comes at about that width, as WebP (see media.Resize).
 func (a *API) serveMedia(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !a.signer.Valid(id, r.URL.Query()) {
@@ -326,17 +332,26 @@ func (a *API) serveMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := a.st.Media(r.Context(), id)
-	if err != nil {
+	if err != nil || m.Status == "uploading" {
 		http.NotFound(w, r)
 		return
 	}
 	h := w.Header()
-	h.Set("Content-Type", m.ContentType)
-	h.Set("Accept-Ranges", "bytes")
-	h.Set("Cache-Control", "private, max-age=86400")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Content-Disposition", "inline")
+	h.Set("Cache-Control", "private, max-age=86400")
+	if px, err := strconv.Atoi(r.URL.Query().Get("w")); err == nil && px > 0 && m.Kind == "image" && m.ContentType != "image/gif" {
+		if a.serveResized(w, r, m, media.SnapWidth(px)) {
+			return
+		}
+	}
+	if !m.Original {
+		http.NotFound(w, r)
+		return
+	}
+	h.Set("Content-Type", m.ContentType)
+	h.Set("Accept-Ranges", "bytes")
 
 	rng, partial := parseRange(r.Header.Get("Range"), m.Size)
 	if partial && rng == nil {
@@ -365,6 +380,124 @@ func (a *API) serveMedia(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodHead {
 		_, _ = io.Copy(w, body)
 	}
+}
+
+// resizing: how many pictures are resized at once (each takes memory).
+var resizing = make(chan struct{}, 2)
+
+// serveResized sends picture m at width px: made the first time, then kept
+// at <id>/w<px>.webp. False (nothing sent) when it can't be resized: the
+// original is sent instead.
+func (a *API) serveResized(w http.ResponseWriter, r *http.Request, m *store.Media, px int) bool {
+	key := fmt.Sprintf("%s/w%d.webp", m.ID, px)
+	send := func(b []byte) {
+		w.Header().Set("Content-Type", "image/webp")
+		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(b)
+		}
+	}
+	if body, err := a.files.Get(r.Context(), key, nil); err == nil {
+		defer body.Close()
+		w.Header().Set("Content-Type", "image/webp")
+		if r.Method != http.MethodHead {
+			_, _ = io.Copy(w, body)
+		}
+		return true
+	}
+	if m.Width > 0 && m.Height > 0 && m.Width*m.Height > media.MaxPixels {
+		return false
+	}
+	select {
+	case resizing <- struct{}{}:
+		defer func() { <-resizing }()
+	case <-r.Context().Done():
+		return true
+	}
+	body, err := a.files.Get(r.Context(), m.ID, nil)
+	if err != nil {
+		return false
+	}
+	orig, err := media.ReadAllMax(body, uploadLimits["image"])
+	body.Close()
+	if err != nil {
+		return false
+	}
+	out, err := media.Resize(orig, px)
+	if err != nil {
+		slog.Warn("resize", "id", m.ID, "error", err)
+		return false
+	}
+	if err := a.files.Put(r.Context(), key, "image/webp", bytes.NewReader(out)); err != nil {
+		slog.Error("resize: keep", "id", m.ID, "error", err)
+	}
+	send(out)
+	return true
+}
+
+// GET /media/<id>/<expiry>.<signature>/<file>: what's made from a video, by
+// a link signed in its path (media.Signer.Folder): its HLS stream
+// (hls/master.m3u8, and each size's playlist and parts) and poster.jpg.
+func (a *API) serveMediaFile(w http.ResponseWriter, r *http.Request) {
+	id, file := r.PathValue("id"), r.PathValue("file")
+	if !a.signer.ValidToken(id, r.PathValue("token")) {
+		http.Error(w, "This link has expired. Reload the page.", http.StatusForbidden)
+		return
+	}
+	ct, ok := madeFile(file)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	m, err := a.st.Media(r.Context(), id)
+	if err != nil || (strings.HasPrefix(file, "hls/") && !m.Stream) || (file == "poster.jpg" && !m.Poster) {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := a.files.Get(r.Context(), id+"/"+file, nil)
+	if err != nil {
+		if errors.Is(err, media.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		slog.Error("media", "id", id, "file", file, "error", err)
+		http.Error(w, "Something went wrong.", http.StatusBadGateway)
+		return
+	}
+	defer body.Close()
+	h := w.Header()
+	h.Set("Content-Type", ct)
+	h.Set("Cache-Control", "private, max-age=86400")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, body)
+	}
+}
+
+// madeFile: the type of a file made from a video, if file is one.
+func madeFile(file string) (string, bool) {
+	if file == "poster.jpg" {
+		return "image/jpeg", true
+	}
+	rest, ok := strings.CutPrefix(file, "hls/")
+	if !ok || rest == "" || strings.Contains(rest, "..") {
+		return "", false
+	}
+	for _, c := range rest {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '/' || c == '.' || c == '_' || c == '-') {
+			return "", false
+		}
+	}
+	switch path.Ext(rest) {
+	case ".m3u8":
+		return "application/vnd.apple.mpegurl", true
+	case ".m4s":
+		return "video/iso.segment", true
+	case ".mp4":
+		return "video/mp4", true
+	}
+	return "", false
 }
 
 // parseRange reads a single "bytes=a-b" range. partial: a range was asked

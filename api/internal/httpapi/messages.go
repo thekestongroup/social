@@ -31,6 +31,11 @@ type attachment struct {
 	Width       int      `json:"width,omitempty"`
 	Height      int      `json:"height,omitempty"`
 	Title       string   `json:"title,omitempty"`
+	// Added as they're sent, for a processed video: its HLS stream and
+	// poster. Processing: it's still being processed (it plays as uploaded).
+	Stream     string `json:"stream,omitempty"`
+	Poster     string `json:"poster,omitempty"`
+	Processing bool   `json:"processing,omitempty"`
 }
 
 const maxAttachments = 10
@@ -46,7 +51,7 @@ func (a *API) checkAttachments(ctx context.Context, authorID string, in []attach
 		switch at.Kind {
 		case "image", "voice", "video":
 			m, err := a.st.Media(ctx, at.MediaID)
-			if err != nil || m.OwnerID != authorID || m.Kind != at.Kind {
+			if err != nil || m.OwnerID != authorID || m.Kind != at.Kind || m.Status == "uploading" {
 				return nil, keyed{"notYourFile", "One of the files isn't one you uploaded."}
 			}
 			out = append(out, attachment{Kind: m.Kind, MediaID: m.ID, ContentType: m.ContentType, Duration: m.Duration,
@@ -70,30 +75,75 @@ func giphyURL(raw string) bool {
 	return err == nil && u.Scheme == "https" && (u.Host == "giphy.com" || strings.HasSuffix(u.Host, ".giphy.com"))
 }
 
-// withLinks adds a signed link to each uploaded file.
-func (a *API) withLinks(raw json.RawMessage) json.RawMessage {
-	var list []attachment
-	if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
-		return json.RawMessage("[]")
-	}
-	for i := range list {
-		if list[i].MediaID != "" {
-			list[i].URL = a.signer.URL(list[i].MediaID)
+// withLinks adds a signed link to each uploaded file in each list of
+// attachments, and for a video, its stream and poster once it's processed
+// (with its real size and length). Lists are changed in place.
+func (a *API) withLinks(ctx context.Context, lists ...*json.RawMessage) {
+	parsed := make([][]attachment, len(lists))
+	var ids []string
+	for i, raw := range lists {
+		if json.Unmarshal(*raw, &parsed[i]) != nil {
+			parsed[i] = nil
+		}
+		for _, at := range parsed[i] {
+			if at.Kind == "video" && at.MediaID != "" {
+				ids = append(ids, at.MediaID)
+			}
 		}
 	}
-	b, _ := json.Marshal(list)
-	return b
+	files, err := a.st.MediaByID(ctx, ids)
+	if err != nil {
+		slog.Error("media for links", "error", err)
+	}
+	for i, list := range parsed {
+		if len(list) == 0 {
+			*lists[i] = json.RawMessage("[]")
+			continue
+		}
+		for j := range list {
+			at := &list[j]
+			if at.MediaID == "" {
+				continue
+			}
+			at.URL = a.signer.URL(at.MediaID)
+			m := files[at.MediaID]
+			if m == nil {
+				continue
+			}
+			folder := a.signer.Folder(m.ID)
+			if m.Stream {
+				at.Stream = folder + "hls/master.m3u8"
+				if !m.Original {
+					at.URL = at.Stream
+				}
+			}
+			if m.Poster {
+				at.Poster = folder + "poster.jpg"
+			}
+			at.Processing = m.Status == "processing"
+			if m.Width > 0 && m.Height > 0 {
+				at.Width, at.Height = m.Width, m.Height
+			}
+			if m.Duration != nil {
+				at.Duration = m.Duration
+			}
+		}
+		b, _ := json.Marshal(list)
+		*lists[i] = b
+	}
 }
 
 // linkMessages: links for the attachments, who's mentioned, and reactions
 // (as viewer sees them).
 func (a *API) linkMessages(ctx context.Context, viewer string, ms []store.Message) []store.Message {
 	var ids, messageIDs []string
+	lists := make([]*json.RawMessage, len(ms))
 	for i := range ms {
-		ms[i].Attachments = a.withLinks(ms[i].Attachments)
+		lists[i] = &ms[i].Attachments
 		ids = append(ids, ms[i].MentionIDs...)
 		messageIDs = append(messageIDs, ms[i].ID)
 	}
+	a.withLinks(ctx, lists...)
 	people := a.people(ctx, ids)
 	reactions := a.reactions(ctx, store.OnMessages, messageIDs, viewer)
 	for i := range ms {
@@ -198,11 +248,13 @@ func (a *API) chats(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
+	var lists []*json.RawMessage
 	for i := range list {
 		if list[i].Last != nil {
-			list[i].Last.Attachments = a.withLinks(list[i].Last.Attachments)
+			lists = append(lists, &list[i].Last.Attachments)
 		}
 	}
+	a.withLinks(r.Context(), lists...)
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -280,7 +332,7 @@ func (a *API) writeChat(w http.ResponseWriter, r *http.Request, c *caller, id st
 		return
 	}
 	if ch.Last != nil {
-		ch.Last.Attachments = a.withLinks(ch.Last.Attachments)
+		a.withLinks(r.Context(), &ch.Last.Attachments)
 	}
 	writeJSON(w, status, ch)
 }

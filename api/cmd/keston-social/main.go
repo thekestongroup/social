@@ -1,6 +1,10 @@
 // Keston Social: the web app and its API (/api) in one container.
 //
-//	keston-social serve         run it (migrating the database first)
+//	keston-social serve         run it (migrating the database first); it
+//	                            processes videos too, unless KESTON_SOCIAL_WORKER=off
+//	keston-social worker        only process videos (internal/worker); with
+//	                            --until-empty it stops when none are left
+//	                            (for a job started when there's work)
 //	keston-social healthcheck   for Docker: exits 0 when it's running
 package main
 
@@ -18,6 +22,7 @@ import (
 
 	"github.com/thekestongroup/id/kit/auth"
 	"github.com/thekestongroup/social/api/internal/appsettings"
+	"github.com/thekestongroup/social/api/internal/azjob"
 	"github.com/thekestongroup/social/api/internal/config"
 	"github.com/thekestongroup/social/api/internal/db"
 	"github.com/thekestongroup/social/api/internal/httpapi"
@@ -25,6 +30,7 @@ import (
 	"github.com/thekestongroup/social/api/internal/media"
 	"github.com/thekestongroup/social/api/internal/store"
 	"github.com/thekestongroup/social/api/internal/web"
+	"github.com/thekestongroup/social/api/internal/worker"
 )
 
 func main() {
@@ -40,10 +46,16 @@ func main() {
 			fatal(err)
 		}
 		serve(cfg)
+	case "worker":
+		cfg, err := config.Load()
+		if err != nil {
+			fatal(err)
+		}
+		work(cfg, len(os.Args) > 2 && os.Args[2] == "--until-empty")
 	case "healthcheck":
 		healthcheck()
 	default:
-		fatal(errors.New("unknown command " + cmd + " (serve, healthcheck)"))
+		fatal(errors.New("unknown command " + cmd + " (serve, worker, healthcheck)"))
 	}
 }
 
@@ -70,6 +82,17 @@ func serve(cfg *config.Config) {
 	}
 	hub := live.New(pool)
 	go hub.Run(ctx)
+	working := make(chan struct{})
+	if cfg.Worker != "off" {
+		if wk, err := worker.New(st, files); err != nil {
+			slog.Warn("videos won't be processed: ffmpeg isn't installed", "error", err)
+			close(working)
+		} else {
+			go func() { wk.Run(ctx); close(working) }()
+		}
+	} else {
+		close(working)
+	}
 
 	// Social's settings, for organisations to set in Keston Admin.
 	if cfg.ClientSecret != "" {
@@ -78,10 +101,20 @@ func serve(cfg *config.Config) {
 		slog.Warn("KESTON_SOCIAL_CLIENT_SECRET isn't set: Keston Admin won't show Social's settings")
 	}
 
+	// A separate job processes videos: start it when one's uploaded.
+	var processing func()
+	if cfg.WorkerJob != "" {
+		job, err := azjob.New(cfg.WorkerJob)
+		if err != nil {
+			fatal(err)
+		}
+		processing = job.Start
+	}
+
 	api := httpapi.New(httpapi.Options{
 		Store: st, Hub: hub, Files: files, Signer: media.Signer{Key: key},
 		Verifier: auth.NewVerifier(cfg.IDURL, cfg.ClientID, auth.NewRemoteKeys(cfg.IDInternalURL)),
-		IDURL:    cfg.IDInternalURL, GiphyKey: cfg.GiphyKey,
+		IDURL:    cfg.IDInternalURL, GiphyKey: cfg.GiphyKey, Processing: processing,
 	}).Handler()
 	app := web.Handler(cfg.WebDir, cfg.IDURL)
 
@@ -120,6 +153,38 @@ func serve(cfg *config.Config) {
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
+	// Let the worker hand back a video it was part-way through.
+	select {
+	case <-working:
+	case <-shutdown.Done():
+	}
+}
+
+// work only processes videos, until stopped.
+func work(cfg *config.Config, untilEmpty bool) {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		fatal(err)
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		fatal(err)
+	}
+	files, err := media.Open(cfg.Media)
+	if err != nil {
+		fatal(err)
+	}
+	wk, err := worker.New(store.New(pool), files)
+	if err != nil {
+		fatal(err)
+	}
+	if untilEmpty {
+		wk.RunUntilEmpty(ctx)
+		return
+	}
+	wk.Run(ctx)
 }
 
 type statusWriter struct {

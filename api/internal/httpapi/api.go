@@ -34,6 +34,9 @@ type API struct {
 	giphyKey string
 	client   *http.Client
 
+	// Called when a video's waiting to be processed (starts the worker job).
+	processing func()
+
 	mu   sync.Mutex
 	seen map[string]time.Time // when each person's profile was last refreshed
 }
@@ -46,12 +49,18 @@ type Options struct {
 	Verifier *auth.Verifier
 	IDURL    string
 	GiphyKey string
+	// Processing: called when a video's waiting to be processed. Optional.
+	Processing func()
 }
 
 func New(o Options) *API {
-	return &API{st: o.Store, hub: o.Hub, files: o.Files, signer: o.Signer, verifier: o.Verifier,
+	a := &API{st: o.Store, hub: o.Hub, files: o.Files, signer: o.Signer, verifier: o.Verifier,
 		idURL: strings.TrimRight(o.IDURL, "/"), giphyKey: o.GiphyKey, client: &http.Client{Timeout: 10 * time.Second},
-		seen: map[string]time.Time{}}
+		seen: map[string]time.Time{}, processing: o.Processing}
+	if a.processing == nil {
+		a.processing = func() {}
+	}
+	return a
 }
 
 // Handler: the API's routes, under /api, and /media.
@@ -119,11 +128,16 @@ func (a *API) Handler() http.Handler {
 	h("DELETE /api/messages/{id}/reactions/{emoji}", a.reactToMessage)
 
 	h("POST /api/media", a.upload)
+	h("POST /api/uploads", a.startUpload)
+	h("GET /api/uploads/{id}", a.uploadStatus)
+	h("PUT /api/uploads/{id}/parts/{n}", a.uploadPart)
+	h("POST /api/uploads/{id}/complete", a.completeUpload)
 	h("GET /api/gifs/favourites", a.gifFavourites)
 	h("PUT /api/gifs/favourites", a.favouriteGif)
 	h("GET /api/events", a.events)
 
 	mux.HandleFunc("GET /media/{id}", a.serveMedia)
+	mux.HandleFunc("GET /media/{id}/{token}/{file...}", a.serveMediaFile)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not_found", "nothingHere", "There's nothing here.", nil)
 	})

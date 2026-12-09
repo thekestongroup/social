@@ -135,7 +135,11 @@
     "tooManyFavourites": "You can have up to {max} favourite GIFs. Take the star off some first.",
     "personalOnly": "Your organisation decides this.",
     "nicknameTooLong": "Nicknames can be up to 64 characters.",
-    "noOne": "There's no one here."
+    "noOne": "There's no one here.",
+    "videoTooBig": "Videos can be up to {gb} GB.",
+    "videoTooLong": "Videos can be up to {minutes} minutes long.",
+    "uploadIncomplete": "Some of the video hasn't arrived yet.",
+    "alreadyUploaded": "That's already uploaded."
   },
   "common": {
     "tryAgain": "Try again",
@@ -291,14 +295,16 @@
     "videoPosted": "Video posted",
     "couldntPost": "Couldn't post that",
     "shortDescription": "A short vertical video, up to 90 seconds.",
-    "videoDescription": "Videos can be up to 95 MB.",
+    "videoDescription": "Videos can be up to 4 GB and an hour long. They upload in parts, so a dropped connection carries on where it stopped.",
     "chooseDifferent": "Choose a different video",
     "choose": "Choose a video",
     "uploading": "Uploading",
     "title": "Title",
     "description": "Description",
     "caption": "Caption",
-    "publicDescription": "Everyone on Keston Social can see it, not just your organisation."
+    "publicDescription": "Everyone on Keston Social can see it, not just your organisation.",
+    "progress": "{percent}% uploaded",
+    "processingNote": "Uploaded. We'll make smaller copies for slow connections; it plays as it is until then."
   },
   "composer": {
     "couldntSend": "Couldn't send that",
