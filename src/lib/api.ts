@@ -92,9 +92,16 @@ export interface Server {
   organisationId: string
   name: string
   description: string
+  /** Listed for everyone in the organisation. */
   open: boolean
+  /** Joining needs an owner or admin's approval. */
+  approval: boolean
   members: number
   role: '' | 'owner' | 'admin' | 'member'
+  /** They've asked to join and are waiting. */
+  requested: boolean
+  /** For owners and admins: how many are waiting. */
+  requests?: number
   channels?: Channel[]
   createdAt: string
 }
@@ -234,12 +241,15 @@ export const api = {
 
   servers: () => call<Server[]>('GET', '/servers'),
   discoverServers: (query = '') => call<Server[]>('GET', `/servers/discover${q({ q: query })}`),
-  createServer: (body: { name: string; description: string; open: boolean }) => call<Server>('POST', '/servers', body),
+  createServer: (body: { name: string; description: string; open: boolean; approval: boolean }) => call<Server>('POST', '/servers', body),
   server: (id: string) => call<Server>('GET', `/servers/${id}`),
-  updateServer: (id: string, body: { name: string; description: string; open: boolean }) => call<Server>('PATCH', `/servers/${id}`, body),
+  updateServer: (id: string, body: { name: string; description: string; open: boolean; approval: boolean }) => call<Server>('PATCH', `/servers/${id}`, body),
   deleteServer: (id: string) => call<void>('DELETE', `/servers/${id}`),
   joinServer: (id: string) => call<Server>('POST', `/servers/${id}/join`),
   leaveServer: (id: string) => call<void>('POST', `/servers/${id}/leave`),
+  withdrawJoinRequest: (id: string) => call<Server>('DELETE', `/servers/${id}/join`),
+  joinRequests: (id: string) => call<User[]>('GET', `/servers/${id}/requests`),
+  answerJoinRequest: (id: string, user: string, approve: boolean) => call<void>('POST', `/servers/${id}/requests/${user}`, { approve }),
   serverMembers: (id: string) => call<(User & { role: Server['role'] })[]>('GET', `/servers/${id}/members`),
   addToServer: (id: string, userIds: string[]) => call<void>('POST', `/servers/${id}/members`, { userIds }),
   setServerRole: (id: string, userId: string, role: 'admin' | 'member') => call<void>('PUT', `/servers/${id}/members/${userId}`, { role }),

@@ -14,8 +14,15 @@ type Server struct {
 	OrganisationID string `json:"organisationId"`
 	Name           string `json:"name"`
 	Description    string `json:"description"`
-	Open           bool   `json:"open"`
-	Members        int    `json:"members"`
+	// Listed for everyone in the organisation.
+	Open bool `json:"open"`
+	// Joining needs an owner or admin's approval (open servers only).
+	Approval bool `json:"approval"`
+	Members  int  `json:"members"`
+	// The viewer has asked to join and is waiting.
+	Requested bool `json:"requested"`
+	// For its owner and admins: how many are waiting.
+	Requests int `json:"requests,omitempty"`
 	// The viewer's role: "owner", "admin", "member", or "" (not in it).
 	Role      string    `json:"role"`
 	Channels  []Channel `json:"channels,omitempty"`
@@ -29,8 +36,10 @@ type Channel struct {
 	Position int    `json:"position"`
 }
 
-const serverColumns = `s.id, s.organisation_id, s.name, s.description, s.open, s.created_at,
-	(SELECT count(*) FROM server_members x WHERE x.server_id = s.id), coalesce(me.role, '')`
+const serverColumns = `s.id, s.organisation_id, s.name, s.description, s.open, s.approval, s.created_at,
+	(SELECT count(*) FROM server_members x WHERE x.server_id = s.id), coalesce(me.role, ''),
+	EXISTS (SELECT 1 FROM server_join_requests q WHERE q.server_id = s.id AND q.user_id = $1),
+	CASE WHEN me.role IN ('owner', 'admin') THEN (SELECT count(*) FROM server_join_requests q WHERE q.server_id = s.id) ELSE 0 END`
 
 func scanServers(rows pgx.Rows, err error) ([]Server, error) {
 	if err != nil {
@@ -38,22 +47,23 @@ func scanServers(rows pgx.Rows, err error) ([]Server, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Server, error) {
 		var s Server
-		err := r.Scan(&s.ID, &s.OrganisationID, &s.Name, &s.Description, &s.Open, &s.CreatedAt, &s.Members, &s.Role)
+		err := r.Scan(&s.ID, &s.OrganisationID, &s.Name, &s.Description, &s.Open, &s.Approval, &s.CreatedAt, &s.Members, &s.Role,
+			&s.Requested, &s.Requests)
 		return s, err
 	})
 }
 
 // CreateServer makes a server in orgID, owned by its creator, with a
 // "general" channel.
-func (s *Store) CreateServer(ctx context.Context, orgID, creator, name, description string, open bool) (string, error) {
+func (s *Store) CreateServer(ctx context.Context, orgID, creator, name, description string, open, approval bool) (string, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	if err := tx.QueryRow(ctx, `INSERT INTO servers (organisation_id, name, description, open, created_by)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`, orgID, name, description, open, creator).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO servers (organisation_id, name, description, open, approval, created_by)
+		VALUES ($1, $2, $3, $4, $5 AND $4, $6) RETURNING id`, orgID, name, description, open, approval, creator).Scan(&id); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'owner')`,
@@ -84,7 +94,7 @@ func (s *Store) OpenServers(ctx context.Context, userID, orgID, q string) ([]Ser
 // Server, as userID sees it, with its channels.
 func (s *Store) Server(ctx context.Context, id, userID string) (*Server, error) {
 	list, err := scanServers(s.DB.Query(ctx, `SELECT `+serverColumns+` FROM servers s
-		LEFT JOIN server_members me ON me.server_id = s.id AND me.user_id = $2 WHERE s.id = $1`, id, userID))
+		LEFT JOIN server_members me ON me.server_id = s.id AND me.user_id = $1 WHERE s.id = $2`, userID, id))
 	if err != nil {
 		return nil, err
 	}
@@ -101,10 +111,71 @@ func (s *Store) Server(ctx context.Context, id, userID string) (*Server, error) 
 	return &sv, err
 }
 
-func (s *Store) UpdateServer(ctx context.Context, id, name, description string, open bool) error {
-	_, err := s.DB.Exec(ctx, `UPDATE servers SET name = $2, description = $3, open = $4 WHERE id = $1`,
-		id, name, description, open)
+// UpdateServer. Turning approval off (or closing it) lets in nobody waiting:
+// their requests go.
+func (s *Store) UpdateServer(ctx context.Context, id, name, description string, open, approval bool) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE servers SET name = $2, description = $3, open = $4, approval = $5 AND $4 WHERE id = $1`,
+		id, name, description, open, approval); err != nil {
+		return err
+	}
+	if !(open && approval) {
+		if _, err := tx.Exec(ctx, `DELETE FROM server_join_requests WHERE server_id = $1`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// RequestToJoin: userID asks to join serverID (again is fine).
+func (s *Store) RequestToJoin(ctx context.Context, serverID, userID string) error {
+	_, err := s.DB.Exec(ctx, `INSERT INTO server_join_requests (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		serverID, userID)
 	return err
+}
+
+// DropJoinRequest: withdrawn, or declined. Reports whether there was one.
+func (s *Store) DropJoinRequest(ctx context.Context, serverID, userID string) (bool, error) {
+	tag, err := s.DB.Exec(ctx, `DELETE FROM server_join_requests WHERE server_id = $1 AND user_id = $2`, serverID, userID)
+	return tag.RowsAffected() > 0, err
+}
+
+// ApproveJoinRequest: in, if they'd asked. Reports whether they had.
+func (s *Store) ApproveJoinRequest(ctx context.Context, serverID, userID string) (bool, error) {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `DELETE FROM server_join_requests WHERE server_id = $1 AND user_id = $2`, serverID, userID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO server_members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		serverID, userID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+// JoinRequests: who's waiting, oldest first.
+func (s *Store) JoinRequests(ctx context.Context, serverID string) ([]User, error) {
+	return scanUsers(s.DB.Query(ctx, `SELECT `+userColumns+` FROM server_join_requests q
+		JOIN users u ON u.id = q.user_id JOIN organisations o ON o.id = u.organisation_id
+		WHERE q.server_id = $1 ORDER BY q.created_at`, serverID))
+}
+
+// ServerAdminIDs: its owner and admins.
+func (s *Store) ServerAdminIDs(ctx context.Context, serverID string) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `SELECT user_id::text FROM server_members WHERE server_id = $1 AND role IN ('owner', 'admin')`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func (s *Store) DeleteServer(ctx context.Context, id string) error {
