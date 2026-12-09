@@ -2,13 +2,14 @@ import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 import pkg from './package.json' with { type: 'json' }
+import { pwa } from './pwa/plugin.ts'
 
 // KESTON_UI_SRC points at the Keston UI checkout's src folder, to use it
 // before it's released (like Keston Admin).
 const uiSrc = process.env.KESTON_UI_SRC
 
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), pwa({ name: 'keston-social' })],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_BUILD__: JSON.stringify((process.env.GITHUB_SHA ?? '').slice(0, 7)),

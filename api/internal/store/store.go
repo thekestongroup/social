@@ -268,6 +268,8 @@ type Media struct {
 	ContentType string    `json:"contentType"`
 	Size        int64     `json:"size"`
 	Duration    *float32  `json:"duration,omitempty"`
+	Width       int       `json:"width,omitempty"`
+	Height      int       `json:"height,omitempty"`
 	CreatedAt   time.Time `json:"-"`
 }
 
@@ -278,8 +280,9 @@ func (s *Store) CreateMedia(ctx context.Context, m *Media) error {
 
 func (s *Store) Media(ctx context.Context, id string) (*Media, error) {
 	var m Media
-	err := s.DB.QueryRow(ctx, `SELECT id, owner_id, kind, content_type, size, duration, created_at FROM media WHERE id = $1`,
-		id).Scan(&m.ID, &m.OwnerID, &m.Kind, &m.ContentType, &m.Size, &m.Duration, &m.CreatedAt)
+	err := s.DB.QueryRow(ctx, `SELECT id, owner_id, kind, content_type, size, duration, coalesce(width, 0), coalesce(height, 0), created_at
+		FROM media WHERE id = $1`,
+		id).Scan(&m.ID, &m.OwnerID, &m.Kind, &m.ContentType, &m.Size, &m.Duration, &m.Width, &m.Height, &m.CreatedAt)
 	return &m, notFound(err)
 }
 

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Every signed-in page: the header, the sidebar (pages, and your servers),
 // and live updates for the chats and servers lists.
-import { Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users } from '@lucide/vue'
-import { AppShell, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
+import InstallApp from '../components/InstallApp.vue'
+import { installed, offerInstall } from '../lib/install'
+import { Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
+import { AppShell, Button, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { api } from '../lib/api'
@@ -33,6 +35,8 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
+const installing = ref(false)
+
 const nav = computed<SidebarSection[]>(() => {
   const items: SidebarSection['items'] = [
     { label: t('titles.home'), icon: House, to: '/', active: active('/') || active('/posts', false) },
@@ -44,6 +48,7 @@ const nav = computed<SidebarSection[]>(() => {
   // The directory is your organisation's people: personal accounts have none.
   if (!me.value?.organisation.personal) items.push({ label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) })
   items.push({ label: t('titles.settings'), icon: Settings, to: '/settings', active: active('/settings') })
+  if (offerInstall && !installed.value) items.push({ label: t('install.useAsApp'), icon: Smartphone, onSelect: () => (installing.value = true) })
   const sections: SidebarSection[] = [{ items }]
   if (servers.value.length)
     sections.push({
@@ -82,6 +87,9 @@ async function loadLauncher() {
     .catch(() => undefined)
 }
 
+const offline = ref(false)
+const retry = () => location.reload()
+
 let stop: (() => void) | undefined
 let refresh: ReturnType<typeof setTimeout> | undefined
 onMounted(async () => {
@@ -89,7 +97,11 @@ onMounted(async () => {
     await loadMe()
     await Promise.all([loadChats(), loadServers()])
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    // No connection (the app itself is on the device, but not the data):
+    // say so, and carry on by itself once it's back.
+    offline.value = e instanceof TypeError || !navigator.onLine
+    error.value = offline.value ? t('app.offlineDescription') : e instanceof Error ? e.message : String(e)
+    if (offline.value) window.addEventListener('online', () => location.reload(), { once: true })
     return
   }
   void loadLauncher()
@@ -122,8 +134,9 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
   <div v-if="error" class="flex min-h-dvh items-center justify-center bg-background p-4">
     <Card class="w-full max-w-100">
       <div class="flex flex-col gap-2">
-        <h1 class="text-xl font-bold">{{ t('app.unavailable') }}</h1>
+        <h1 class="text-xl font-bold">{{ offline ? t('app.offline') : t('app.unavailable') }}</h1>
         <p class="text-sm" role="alert">{{ error }}</p>
+        <div><Button @click="retry">{{ t('app.tryAgain') }}</Button></div>
       </div>
     </Card>
   </div>
@@ -145,4 +158,5 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
   >
     <RouterView :key="route.params.id as string" />
   </AppShell>
+  <InstallApp v-if="offerInstall" v-model:open="installing" />
 </template>

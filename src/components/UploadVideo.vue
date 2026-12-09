@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Post a video or a Short: pick the file (it uploads straight away), then a
 // title and a description.
+import { videoInfo } from '../lib/videoInfo'
 import { Upload } from '@lucide/vue'
 import { Button, Input, InputTextArea, Progress, Slideover, Switch, useNotifications } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
@@ -30,19 +31,6 @@ const preview = ref<string>()
 const canChoose = computed(() => !!me.value && !me.value.organisation.personal && me.value.can.public)
 const ready = computed(() => !!mediaId.value && (props.kind === 'short' || !!title.value.trim()))
 
-// The video's length, from the file, before it's uploaded.
-function lengthOf(f: File): Promise<number | undefined> {
-  return new Promise((resolve) => {
-    const v = document.createElement('video')
-    v.preload = 'metadata'
-    v.onloadedmetadata = () => {
-      URL.revokeObjectURL(v.src)
-      resolve(Number.isFinite(v.duration) ? v.duration : undefined)
-    }
-    v.onerror = () => resolve(undefined)
-    v.src = URL.createObjectURL(f)
-  })
-}
 
 async function picked(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
@@ -52,14 +40,15 @@ async function picked(e: Event) {
   uploadError.value = ''
   if (preview.value) URL.revokeObjectURL(preview.value)
   preview.value = URL.createObjectURL(f)
-  duration.value = await lengthOf(f)
+  const info = await videoInfo(f)
+  duration.value = info.duration
   if (props.kind === 'short' && duration.value && duration.value > 90) {
     uploadError.value = t('upload.shortTooLong')
     return
   }
   uploading.value = true
   try {
-    mediaId.value = (await api.upload('video', f, duration.value)).id
+    mediaId.value = (await api.upload('video', f, info)).id
   } catch (err) {
     uploadError.value = err instanceof Error ? err.message : String(err)
   } finally {

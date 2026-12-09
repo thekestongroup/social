@@ -2,6 +2,7 @@
 // Your Keston Social settings:
 // - Privacy: who may @mention you (personal accounts; in an organisation,
 //   it decides).
+// - On this device: when pictures and videos load.
 // - Your account: your name, username and picture are your Keston account's,
 //   the same in every Keston app, so they're changed in Keston ID.
 import { ExternalLink } from '@lucide/vue'
@@ -10,6 +11,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, type MentionPrivacy } from '../lib/api'
 import { idUrl } from '../lib/auth'
+import { mediaLoading, setMediaLoading, type MediaLoading } from '../lib/dataSaver'
 import { me } from '../lib/session'
 
 const { t } = useI18n()
@@ -55,6 +57,17 @@ const options = computed(() =>
     description: t(`settings.mentions.${v}Description`),
   })),
 )
+const mediaOptions = computed(() =>
+  (['auto', 'always', 'tap'] as const).map((v) => ({
+    value: v,
+    label: t(`settings.mediaLoading.${v}`),
+    description: t(`settings.mediaLoading.${v}Description`),
+  })),
+)
+function pickMedia(v: unknown) {
+  setMediaLoading(v as MediaLoading)
+  notify({ type: 'success', title: t('settings.saved') })
+}
 const accountUrl = computed(() => `${idUrl()}/account`)
 </script>
 
@@ -75,6 +88,19 @@ const accountUrl = computed(() => `${idUrl()}/account`)
           />
         </SettingsRow>
       </AsyncState>
+    </Card>
+
+    <Card :title="t('settings.thisDevice')" :description="t('settings.thisDeviceDescription')">
+      <SettingsRow :label="t('settings.mediaLoading.label')" :description="t('settings.mediaLoading.helper')">
+        <Select
+          :model-value="mediaLoading"
+          :label="t('settings.mediaLoading.label')"
+          hide-label
+          :options="mediaOptions"
+          class="sm:w-64"
+          @update:model-value="pickMedia"
+        />
+      </SettingsRow>
     </Card>
 
     <Card :title="t('settings.account')" :description="t('settings.accountDescription')">
