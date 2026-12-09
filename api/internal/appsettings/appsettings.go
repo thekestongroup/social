@@ -26,6 +26,7 @@ const (
 	EditWindow   = "messages.editWindow"
 	Outside      = "contact.outside"
 	PublicPosts  = "posts.public"
+	Emails       = "people.emails"
 )
 
 // Abilities: what one person can do, from their organisation's settings.
@@ -36,6 +37,8 @@ type Abilities struct {
 	EditWindow string
 	Outside    bool
 	Public     bool
+	// See colleagues' email addresses.
+	Emails bool
 }
 
 // Defaults: what settings.json says, for anything an organisation hasn't set.
@@ -67,6 +70,8 @@ func Defaults() Abilities {
 			a.Outside = p.Default
 		case PublicPosts:
 			a.Public = p.Default
+		case Emails:
+			a.Emails = p.Default
 		}
 	}
 	return a
@@ -93,6 +98,9 @@ func (r Resolved) Apply() Abilities {
 	}
 	if v, ok := r.Policies[PublicPosts]; ok {
 		a.Public = v
+	}
+	if v, ok := r.Policies[Emails]; ok {
+		a.Emails = v
 	}
 	return a
 }

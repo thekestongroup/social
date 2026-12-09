@@ -340,6 +340,9 @@ func (a *API) searchPeople(w http.ResponseWriter, r *http.Request, c *caller) {
 		}
 		people = keep
 	}
+	for i := range people {
+		people[i].ShowEmailTo(c.user, c.org.Personal)
+	}
 	writeJSON(w, http.StatusOK, people)
 }
 
@@ -372,6 +375,7 @@ func (a *API) person(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
+	u.ShowEmailTo(c.user, c.org.Personal)
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "follows": counts, "canMessage": canMessage && u.ID != c.user.ID})
 }
 

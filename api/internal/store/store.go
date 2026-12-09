@@ -69,8 +69,10 @@ type User struct {
 	Name           string `json:"name"`
 	// Their username in every Keston app (@handle), if Keston ID has said.
 	Handle string `json:"handle,omitempty"`
-	// Never sent to anyone: Keston Social shows usernames, not addresses.
-	Email   string `json:"-"`
+	// Not sent as it is: people are shown by username. ShownEmail is, for
+	// colleagues allowed to see it (ShowEmailTo).
+	Email      string `json:"-"`
+	ShownEmail string `json:"email,omitempty"`
 	Picture string `json:"picture,omitempty"`
 	// Filled in for lists of people: their organisation's name, and
 	// whether it's a personal account.
@@ -200,6 +202,17 @@ func (s *Store) SearchPeople(ctx context.Context, me *User, q string, limit int)
 		)
 		ORDER BY u.organisation_id = $2 DESC, u.name LIMIT $6`,
 		me.ID, me.OrganisationID, me.Abilities.Outside, q, me.Personal, limit))
+}
+
+// ShowEmailTo: u's address is shown to viewer (whose organisation is org,
+// personal or not) if they're colleagues in a real organisation and its
+// settings let viewer see colleagues' addresses. Personal accounts share one
+// organisation, so never between them.
+func (u *User) ShowEmailTo(viewer *User, personal bool) {
+	u.ShownEmail = ""
+	if !personal && viewer.ID != u.ID && u.OrganisationID == viewer.OrganisationID && viewer.Abilities.Emails {
+		u.ShownEmail = u.Email
+	}
 }
 
 // CanContact: a and b may chat (same organisation, or both of them may
