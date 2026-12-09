@@ -44,7 +44,7 @@ func (s *Store) PushTargets(ctx context.Context, userIDs []string) ([]PushSubscr
 	}
 	rows, err := s.DB.Query(ctx, `SELECT p.endpoint, p.user_id::text, p.p256dh, p.auth FROM push_subscriptions p
 		JOIN users u ON u.id = p.user_id
-		WHERE p.user_id = ANY($1::uuid[]) AND NOT (coalesce(u.online_until > now(), false) AND NOT u.away)`, userIDs)
+		WHERE p.user_id = ANY($1::uuid[]) AND NOT (coalesce(u.online_until > now(), false) AND coalesce(u.used_until > now(), false))`, userIDs)
 	if err != nil {
 		return nil, err
 	}
