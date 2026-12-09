@@ -3,10 +3,12 @@
 // upload as soon as they're picked, so sending is quick. Used for messages
 // (chats and channels) and posts.
 import { ImagePlus, SendHorizontal, Video, X } from '@lucide/vue'
-import { ActionList, Avatar, Button, InputTextArea, Spinner, useNotifications, type ActionListItem } from '@thekestongroup/ui'
+import { ActionList, Avatar, Button, Card, InputTextArea, Spinner, useNotifications, type ActionListItem } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
 import { displayName } from '../lib/nicknames'
+import { caretOffset } from '../lib/caret'
+import { useKeyboard } from '../lib/keyboard'
 import { mentionAt } from '../lib/richtext'
 import { avatarOf, me } from '../lib/session'
 import GifPicker from './GifPicker.vue'
@@ -165,8 +167,26 @@ async function submit() {
 
 // ── @mentions: people to pick as you type @… ───────────────────────────
 // Only people you may mention (with a username). Tab or Enter picks the
-// first; ↓ goes into the list; Escape closes it.
+// first; ↓ goes into the list; Escape closes it. On a computer they pop up
+// at the caret; on a phone they're a row just above the keyboard, like its
+// own suggestions (tapping one keeps the keyboard up).
 const suggestions = ref<User[]>([])
+const { phone, inset } = useKeyboard()
+const boxWrap = ref<HTMLElement>()
+// Where the list goes (computer): by the @, above it, or below it if
+// there's no room above.
+const place = ref<{ top: number; left: number; above: boolean }>({ top: 0, left: 0, above: true })
+function placeSuggestions() {
+  const box = boxWrap.value?.querySelector('textarea')
+  if (!box || !boxWrap.value || !mention) return
+  const wrap = boxWrap.value.getBoundingClientRect()
+  const area = box.getBoundingClientRect()
+  const c = caretOffset(box, mention.start)
+  const top = area.top - wrap.top + c.top
+  const left = Math.max(0, Math.min(area.left - wrap.left + c.left, wrap.width - 256))
+  const above = area.top + c.top > 280
+  place.value = { top: above ? top - 4 : top + c.height + 4, left, above }
+}
 let mention: { start: number; query: string } | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let searchSeq = 0
@@ -183,7 +203,9 @@ function findMention() {
   searchTimer = setTimeout(async () => {
     try {
       const people = await api.people(query, { mentionable: true })
-      if (seq === searchSeq) suggestions.value = people.filter((p) => p.id !== me.value?.user.id).slice(0, 6)
+      if (seq !== searchSeq) return
+      suggestions.value = people.filter((p) => p.id !== me.value?.user.id).slice(0, phone.value ? 10 : 6)
+      if (suggestions.value.length) placeSuggestions()
     } catch {
       suggestions.value = []
     }
@@ -276,6 +298,7 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
       </template>
     </ul>
     <slot name="above" />
+    <div ref="boxWrap" class="relative">
     <InputTextArea
       v-model="body"
       :label="label"
@@ -287,13 +310,49 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
       @input="findMention"
       @click="findMention"
     />
-    <div v-if="suggestions.length" data-mentions>
+    <!-- Computer: at the @. -->
+    <Card
+      v-if="suggestions.length && !phone"
+      data-mentions
+      padding="none"
+      class="absolute z-30 w-64 shadow-lg"
+      :class="place.above && '-translate-y-full'"
+      :style="{ top: `${place.top}px`, left: `${place.left}px` }"
+      @mousedown.prevent
+    >
       <ActionList :items="suggestionItems" :label="t('composer.mentionSuggestions')" :chevron="false" @select="pickMention">
         <template #leading="{ item }">
           <Avatar :user="avatarOf(suggestions.find((u) => u.id === item.key))" size="sm" decorative />
         </template>
       </ActionList>
+    </Card>
     </div>
+    <!-- Phone: a row just above the keyboard (with room for it at the end,
+         so it doesn't cover the buttons). -->
+    <Teleport to="body">
+      <div
+        v-if="suggestions.length && phone"
+        data-mentions
+        role="listbox"
+        :aria-label="t('composer.mentionSuggestions')"
+        class="fixed inset-x-0 z-50 flex gap-1 overflow-x-auto border-t border-ink/10 bg-surface px-2 py-1.5"
+        :style="{ bottom: `${inset}px` }"
+        @pointerdown.prevent
+      >
+        <Button
+          v-for="item in suggestionItems"
+          :key="item.key"
+          variant="ghost"
+          size="sm"
+          role="option"
+          class="shrink-0"
+          @click="pickMention(item)"
+        >
+          <template #leading><Avatar :user="avatarOf(suggestions.find((u) => u.id === item.key))" size="xs" decorative /></template>
+          {{ item.description }}
+        </Button>
+      </div>
+    </Teleport>
     <div class="flex flex-wrap items-center gap-1">
       <template v-if="allow.includes('image')">
         <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple class="hidden" @change="picked($event, 'image')" />
@@ -317,5 +376,6 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
         </Button>
       </div>
     </div>
+    <div v-if="suggestions.length && phone" class="h-11 shrink-0" aria-hidden="true" />
   </form>
 </template>
