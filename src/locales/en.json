@@ -510,7 +510,8 @@
       "homeScreen": "Get notifications when friends message you or mention you. On an iPhone or iPad, add Keston Social to your home screen first, then turn them on.",
       "turnOn": "Turn on notifications",
       "showMe": "Show me how",
-      "notNow": "Not now"
+      "notNow": "Not now",
+      "never": "No, don’t ask me again"
     }
   }
 }

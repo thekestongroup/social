@@ -184,3 +184,16 @@ func (s *Store) ChatReads(ctx context.Context, chatID string, viewer *User) ([]R
 		return rd, err
 	})
 }
+
+// NoNotificationPrompt: they've said not to ask them to turn notifications
+// on again (on any device).
+func (s *Store) NoNotificationPrompt(ctx context.Context, userID string) (bool, error) {
+	var no bool
+	err := s.DB.QueryRow(ctx, `SELECT no_notification_prompt FROM users WHERE id = $1`, userID).Scan(&no)
+	return no, notFound(err)
+}
+
+func (s *Store) SetNoNotificationPrompt(ctx context.Context, userID string, no bool) error {
+	_, err := s.DB.Exec(ctx, `UPDATE users SET no_notification_prompt = $2 WHERE id = $1`, userID, no)
+	return err
+}
