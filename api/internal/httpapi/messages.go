@@ -92,7 +92,7 @@ func (a *API) withLinks(ctx context.Context, lists ...*json.RawMessage) {
 			parsed[i] = nil
 		}
 		for _, at := range parsed[i] {
-			if (at.Kind == "video" || at.Kind == "image") && at.MediaID != "" {
+			if (at.Kind == "video" || at.Kind == "image" || at.Kind == "voice") && at.MediaID != "" {
 				ids = append(ids, at.MediaID)
 			}
 		}
