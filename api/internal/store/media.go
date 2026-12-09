@@ -26,14 +26,17 @@ type Media struct {
 	Attempts int  `json:"-"`
 	// A ThumbHash (base64) of the picture or video poster; nil: not made yet.
 	Placeholder *string `json:"-"`
+	// A voice message's loudness, media.WaveformBars levels from 0 to 1; nil:
+	// not made yet, empty: couldn't be.
+	Waveform []float32 `json:"-"`
 }
 
 const mediaColumns = `id, owner_id, kind, content_type, size, duration, coalesce(width, 0), coalesce(height, 0), created_at,
-	status, stream, poster, original, attempts, placeholder`
+	status, stream, poster, original, attempts, placeholder, waveform`
 
 func scanMedia(row interface{ Scan(...any) error }, m *Media) error {
 	return row.Scan(&m.ID, &m.OwnerID, &m.Kind, &m.ContentType, &m.Size, &m.Duration, &m.Width, &m.Height, &m.CreatedAt,
-		&m.Status, &m.Stream, &m.Poster, &m.Original, &m.Attempts, &m.Placeholder)
+		&m.Status, &m.Stream, &m.Poster, &m.Original, &m.Attempts, &m.Placeholder, &m.Waveform)
 }
 
 // CreateMedia: a new file, its status m.Status ("" for ready).
@@ -201,5 +204,17 @@ func (s *Store) HandBack(ctx context.Context, id string) error {
 // SetPlaceholder: a picture's ThumbHash ("" if it couldn't be made).
 func (s *Store) SetPlaceholder(ctx context.Context, id, hash string) error {
 	_, err := s.DB.Exec(ctx, `UPDATE media SET placeholder = $2 WHERE id = $1`, id, hash)
+	return err
+}
+
+// SetWaveform: a voice message's waveform (empty if it couldn't be made), and
+// its length if it didn't have one (recordings made in a browser often don't
+// say).
+func (s *Store) SetWaveform(ctx context.Context, id string, levels []float32, seconds float64) error {
+	if levels == nil {
+		levels = []float32{}
+	}
+	_, err := s.DB.Exec(ctx, `UPDATE media SET waveform = $2,
+		duration = coalesce(duration, nullif($3, 0)::real) WHERE id = $1`, id, levels, seconds)
 	return err
 }

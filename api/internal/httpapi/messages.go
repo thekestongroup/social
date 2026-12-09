@@ -34,6 +34,9 @@ type attachment struct {
 	// A ThumbHash of the picture or video poster, for a blurry version of
 	// it while it loads. Added as they're sent.
 	Placeholder string `json:"placeholder,omitempty"`
+	// A voice message's loudness, 48 levels from 0 to 1, for its waveform.
+	// Added as they're sent.
+	Waveform []float32 `json:"waveform,omitempty"`
 	// Added as they're sent, for a processed video: its HLS stream and
 	// poster. Processing: it's still being processed (it plays as uploaded).
 	Stream     string `json:"stream,omitempty"`
@@ -134,6 +137,13 @@ func (a *API) withLinks(ctx context.Context, lists ...*json.RawMessage) {
 				at.Placeholder = *m.Placeholder
 			} else {
 				a.makePlaceholder(m)
+			}
+			if m.Kind == "voice" {
+				if m.Waveform != nil {
+					at.Waveform = m.Waveform
+				} else {
+					a.makeWaveform(m)
+				}
 			}
 		}
 		b, _ := json.Marshal(list)
