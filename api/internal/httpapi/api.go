@@ -226,6 +226,7 @@ func (a *API) idGet(r *http.Request, path string, out any) error {
 	}
 	req.Header.Set("Authorization", r.Header.Get("Authorization"))
 	req.Header.Set("Accept", "application/json")
+	forwardClient(req, r)
 	res, err := a.client.Do(req)
 	if err != nil {
 		return err
@@ -235,6 +236,19 @@ func (a *API) idGet(r *http.Request, path string, out any) error {
 		return errors.New("keston id: " + path + ": " + res.Status)
 	}
 	return json.NewDecoder(res.Body).Decode(out)
+}
+
+// forwardClient passes on who's asking, so Keston ID applies its rules
+// (an app allowed only from the office, say) to them rather than to this
+// server. Over the environment's internal network Keston ID trusts these
+// headers from Cloudflare (which always sets CF-Connecting-IP) and the
+// ingress; over the public address Cloudflare would overwrite them.
+func forwardClient(out, in *http.Request) {
+	for _, h := range []string{"CF-Connecting-IP", "X-Forwarded-For"} {
+		if v := in.Header.Get(h); v != "" {
+			out.Header.Set(h, v)
+		}
+	}
 }
 
 // syncColleagues adds the people in the caller's organisation that match q

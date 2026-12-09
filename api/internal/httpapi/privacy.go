@@ -90,6 +90,7 @@ func (a *API) setNickname(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	req.Header.Set("Authorization", r.Header.Get("Authorization"))
 	req.Header.Set("Content-Type", "application/json")
+	forwardClient(req, r)
 	res, err := a.client.Do(req)
 	if err != nil {
 		problem(w, http.StatusServiceUnavailable, "unavailable", "idUnavailable", "We couldn't reach Keston ID. Try again in a moment.", nil)
