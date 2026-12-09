@@ -44,7 +44,7 @@ function toggle(u: User) {
     <Input
       v-model="query"
       :label="t('people.find')"
-      :helper="me?.can.outside && !ownOnly ? t('people.findHelper') : undefined"
+      :helper="me?.can.outside && !ownOnly ? t(me.organisation.personal ? 'people.findHelperPersonal' : 'people.findHelper') : undefined"
       autocomplete="off"
     >
       <template #leading><Search /></template>

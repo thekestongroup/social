@@ -39,7 +39,9 @@ onMounted(() => {
 })
 
 const description = () =>
-  me.value?.can.outside
+  me.value?.organisation.personal
+    ? t('directory.personal')
+    : me.value?.can.outside
     ? t('directory.withOutside', { organisation: me.value.organisation.name })
     : t('directory.organisation', { organisation: me.value?.organisation.name ?? '' })
 </script>

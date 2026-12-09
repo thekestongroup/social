@@ -29,7 +29,8 @@
     "someone": "Someone",
     "personal": "Personal account",
     "find": "Find people",
-    "findHelper": "Search your organisation by name, or anyone else by their email address.",
+    "findHelper": "Search your organisation by name, username or email, personal accounts by name or username, and other organisations by email address.",
+    "findHelperPersonal": "Search by name or username. Find people at organisations by their email address.",
     "searching": "Searching",
     "noOne": "No one found.",
     "people": "People"
@@ -209,10 +210,11 @@
     "replyingToHidden": "Replying to a post you can't see"
   },
   "directory": {
-    "withOutside": "Everyone at {organisation}. Find people elsewhere by their email address.",
+    "withOutside": "Everyone at {organisation}. Find personal accounts by name or username, and people at other organisations by their email address.",
+    "personal": "Find people by name or username, and people at organisations by their email address.",
     "organisation": "Everyone at {organisation}.",
     "search": "Search people",
-    "searchPlaceholder": "Name or email",
+    "searchPlaceholder": "Name, username or email",
     "noOne": "No one found"
   },
   "voice": {
