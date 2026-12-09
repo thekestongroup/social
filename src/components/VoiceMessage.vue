@@ -44,6 +44,8 @@ const label = computed(() =>
 
 // ── Yours: the parts you've heard ───────────────────────────────────────
 const heard = ref<Span[]>([])
+// On your own voice message: what you've played back, not saved.
+const played = ref<Span[]>([])
 const playing = ref(false)
 let position = 0
 let sentAt = 0
@@ -74,12 +76,15 @@ watch(
   { immediate: true }
 )
 
-// Tell the server: about once a second while playing, and straight away on
-// play, pause and the end. Not for your own voice messages.
+// Tell the server when something changes: play, pause, the end, a jump or a
+// new speed. The others' player moves your position on by itself in between.
+// While playing, also every 10 seconds, so what you've heard is saved if the
+// app's closed mid-way. Not for your own voice messages.
+const HEARTBEAT = 10_000
 function send(force = false) {
   if (!tracked.value || mine.value || !props.message || !props.voice.mediaId) return
   const now = Date.now()
-  if (!force && now - sentAt < 1000) return
+  if (!force && now - sentAt < HEARTBEAT) return
   sentAt = now
   const ranges = playing.value && from !== undefined ? joined([...heard.value, [from, position]]) : heard.value
   api
@@ -101,11 +106,13 @@ function onPause() {
   setTimeout(() => send(true))
 }
 function onTime(seconds: number) {
-  // A jump (seeking): a new stretch starts here.
-  if (playing.value && (from === undefined || seconds < position - 0.25 || seconds - position > 1.5)) from = seconds
+  // A jump (seeking): a new stretch starts here, and the others hear now.
+  const jumped = playing.value && (seconds < position - 0.25 || seconds - position > 1.5)
+  if (playing.value && (from === undefined || jumped)) from = seconds
   position = seconds
-  if (playing.value) send()
+  if (playing.value) send(jumped)
 }
+watch(rate, () => playing.value && send(true))
 function onHeard(r: Span[]) {
   heard.value = r
 }
@@ -166,13 +173,14 @@ const stop = onLive((e) => {
     live: true,
     at: Date.now()
   }
-  // Their position goes a few seconds after they pause, or if they go quiet.
+  // Their position goes a few seconds after they pause, or if they go quiet
+  // while playing (they send at least every 10 seconds, and at the end).
   l.timer = setTimeout(
     () => {
       const now = others.get(l.userId)
       if (now) others.set(l.userId, { ...now, live: false, playing: false })
     },
-    l.playing ? 4000 : 3000
+    l.playing ? HEARTBEAT + 5000 : 3000
   )
   others.set(e.userId, l)
 })
@@ -199,7 +207,7 @@ const listening = computed(() =>
 
 <template>
   <div class="flex w-full max-w-sm flex-col gap-1">
-    <!-- Your own: their progress. -->
+    <!-- Your own: their progress in blue, your own playback in the accent colour. -->
     <AudioPlayer
       v-if="mine"
       v-model:rate="rate"
@@ -207,7 +215,9 @@ const listening = computed(() =>
       :label="label"
       :duration="voice.duration"
       :preload="preload"
-      :listened="latest?.ranges ?? []"
+      :waveform="voice.waveform"
+      v-model:listened="played"
+      :marker-listened="latest?.ranges ?? []"
       :marker="friend?.position"
       :marker-playing="friend?.playing"
       :marker-rate="friend?.rate"
@@ -220,7 +230,9 @@ const listening = computed(() =>
       :label="label"
       :duration="voice.duration"
       :preload="preload"
+      :waveform="voice.waveform"
       :listened="heard"
+      :marker-listened="friend?.ranges"
       :marker="friend?.position"
       :marker-playing="friend?.playing"
       :marker-rate="friend?.rate"

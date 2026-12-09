@@ -81,6 +81,8 @@ export interface Attachment {
   mediaId?: string
   contentType?: string
   duration?: number
+  /** A voice message's loudness, levels from 0 to 1, for its waveform (made by the server). */
+  waveform?: number[]
   /** The file (a signed link), or the GIF. */
   url?: string
   preview?: string

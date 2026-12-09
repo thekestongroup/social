@@ -35,14 +35,8 @@ export function useTyping(where: (e: LiveEvent) => boolean) {
     clear()
   })
 
-  /** "Bob is typing…", "Bob and Dana are typing…", "Several people are typing…" (or nothing). */
-  const label = computed(() => {
-    const names = [...typing.value.entries()].map(([id, x]) => nicknames.value[id] || x.name)
-    if (!names.length) return ''
-    if (names.length === 1) return t('typing.one', { name: names[0] })
-    if (names.length === 2) return t('typing.two', { a: names[0], b: names[1] })
-    return t('typing.many')
-  })
+  /** Who's typing (their nickname if you gave one), first to start first, for Keston UI's TypingIndicator. */
+  const names = computed(() => [...typing.value.entries()].map(([id, x]) => nicknames.value[id] || x.name))
 
-  return { label, stopped, clear }
+  return { names, stopped, clear }
 }

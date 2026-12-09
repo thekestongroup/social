@@ -373,11 +373,6 @@
     "decline": "Decline",
     "couldntAnswer": "Couldn't answer that request"
   },
-  "typing": {
-    "one": "{name} is typing…",
-    "two": "{a} and {b} are typing…",
-    "many": "Several people are typing…"
-  },
   "tags": {
     "description": "Posts with this hashtag.",
     "none": "No posts with {tag} yet"

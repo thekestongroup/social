@@ -2,19 +2,7 @@
 // A server: its channels on the left, the open channel's messages, and (for
 // its admins) its settings, channels and members.
 import { Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
-import {
-  AsyncState,
-  Avatar,
-  Button,
-  ConfirmDialog,
-  EmptyState,
-  Input,
-  InputTextArea,
-  Menu,
-  Slideover,
-  Spinner,
-  useNotifications,
-} from '@thekestongroup/ui'
+import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, Slideover, Spinner, TypingIndicator, useNotifications } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
@@ -354,10 +342,10 @@ const serverMenu = computed(() => {
             @changed="upsert"
             @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
           />
-          <div class="border-t border-ink/10 p-3">
+          <div class="border-t border-ink/10 px-3 pt-3 pb-1">
             <Composer :key="current?.id" :draft-key="current ? `channel:${current.id}` : undefined" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
-              <template #above><p class="h-4 truncate text-xs text-ink/65" aria-live="polite">{{ typing.label.value }}</p></template>
             </Composer>
+            <TypingIndicator :names="typing.names.value" class="px-1 pt-1" />
           </div>
         </template>
       </section>
