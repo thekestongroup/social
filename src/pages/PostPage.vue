@@ -54,7 +54,7 @@ async function reply(body: string, attachments: Attachment[]) {
           <Composer :draft-key="`reply:${id}`" :label="t('posts.yourReply')" :placeholder="t('posts.replyPlaceholder')" :submit-label="t('posts.reply')" :max-length="2000" :allow="['image', 'gif']" :send="reply" />
         </Card>
         <h2 class="text-lg font-bold">{{ t('posts.replies', replies.length) }}</h2>
-        <PostCard v-for="r in replies" :key="r.id" :post="r" @deleted="(id) => (replies = replies.filter((x) => x.id !== id))" />
+        <PostCard v-for="r in replies" :key="r.id" :post="r" in-thread @deleted="(id) => (replies = replies.filter((x) => x.id !== id))" />
       </div>
     </AsyncState>
   </div>
