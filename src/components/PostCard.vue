@@ -76,7 +76,10 @@ const more = computed(() => [
 </script>
 
 <template>
-  <Card as="article" padding="md">
+  <!-- Like, reply and reactions sit in the card's footer, under a line
+       right across. Its sides are 8px less than the body's so the ghost
+       buttons' icons line up with the text above. -->
+  <Card as="article" padding="md" :ui="{ footer: 'justify-start gap-1 px-2 py-2 sm:px-4 sm:py-2' }">
     <div class="flex flex-col gap-3">
       <header class="flex items-start gap-3">
         <RouterLink :to="`/directory/${post.author.id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus">
@@ -114,25 +117,24 @@ const more = computed(() => [
       <h2 v-if="post.title" class="text-lg font-bold"><RichText :text="post.title" :mentions="post.mentions" /></h2>
       <p v-if="post.body" class="break-words whitespace-pre-wrap"><RichText :text="post.body" :mentions="post.mentions" /></p>
       <Attachments :items="post.attachments" />
-
-      <footer class="-mx-2 -mb-2 flex items-center gap-1 border-t border-ink/10 pt-2">
-        <Button variant="ghost" size="sm" :aria-pressed="post.liked" :class="post.liked && 'text-red-fg'" @click="like">
-          <Heart class="size-4" :fill="post.liked ? 'currentColor' : 'none'" aria-hidden="true" />
-          {{ count(post.likes) }} <span class="sr-only">{{ t('posts.likes', post.likes) }}</span>
-        </Button>
-        <Button v-if="!standalone" variant="ghost" size="sm" :as="RouterLink" :to="`/posts/${post.id}`">
-          <MessageCircle class="size-4" aria-hidden="true" />
-          <template v-if="post.replies">{{ t('posts.replyCount', { n: count(post.replies) }, post.replies) }}</template>
-          <template v-else>{{ t('posts.reply') }}</template>
-        </Button>
-        <Reactions
-          v-if="post.replyTo"
-          :reactions="post.reactions ?? []"
-          :react="(emoji, on) => api.reactToPost(post.id, emoji, on)"
-          @update:reactions="setReactions"
-        />
-      </footer>
     </div>
+    <template #footer>
+      <Button variant="ghost" size="sm" :aria-pressed="post.liked" :class="post.liked && 'text-red-fg'" @click="like">
+        <Heart class="size-4" :fill="post.liked ? 'currentColor' : 'none'" aria-hidden="true" />
+        {{ count(post.likes) }} <span class="sr-only">{{ t('posts.likes', post.likes) }}</span>
+      </Button>
+      <Button v-if="!standalone" variant="ghost" size="sm" :as="RouterLink" :to="`/posts/${post.id}`">
+        <MessageCircle class="size-4" aria-hidden="true" />
+        <template v-if="post.replies">{{ t('posts.replyCount', { n: count(post.replies) }, post.replies) }}</template>
+        <template v-else>{{ t('posts.reply') }}</template>
+      </Button>
+      <Reactions
+        v-if="post.replyTo"
+        :reactions="post.reactions ?? []"
+        :react="(emoji, on) => api.reactToPost(post.id, emoji, on)"
+        @update:reactions="setReactions"
+      />
+    </template>
     <ConfirmDialog
       v-model:open="confirming"
       :title="t('posts.deleteTitle')"
