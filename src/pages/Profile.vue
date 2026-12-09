@@ -87,7 +87,6 @@ async function message() {
               </p>
               <p class="text-sm text-ink/65">
                 {{ person.user.personal ? t('people.personal') : person.user.organisation }}
-                <template v-if="person.user.email"> · {{ person.user.email }}</template>
               </p>
               <p class="text-sm">
                 <i18n-t keypath="profile.followers" :plural="person.follows.followers" scope="global">

@@ -58,7 +58,7 @@ const description = () =>
               <Avatar :user="avatarOf(u)" size="md" decorative />
               <span class="flex min-w-0 flex-col">
                 <span class="truncate font-bold">{{ displayName(u) }}</span>
-                <span class="truncate text-sm text-ink/65">{{ u.organisationId === me?.organisation.id ? u.email : u.personal ? t('people.personal') : u.organisation }}</span>
+                <span class="truncate text-sm text-ink/65">{{ u.handle ? `@${u.handle}` : u.personal ? t('people.personal') : u.organisation }}</span>
               </span>
             </RouterLink>
           </li>

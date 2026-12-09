@@ -34,7 +34,7 @@ const placeholder = computed(() =>
   <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
     <h1 tabindex="-1" class="text-2xl font-bold outline-none">{{ t('titles.home') }}</h1>
     <Card padding="md">
-      <Composer :label="t('home.newPost')" :placeholder="placeholder" :submit-label="t('home.post')" :max-length="2000" :allow="['image', 'gif']" :send="post">
+      <Composer draft-key="post" :label="t('home.newPost')" :placeholder="placeholder" :submit-label="t('home.post')" :max-length="2000" :allow="['image', 'gif']" :send="post">
         <template #actions>
           <Switch v-if="canChoose" v-model="everyone" :label="t('home.public')" :description="t('home.publicDescription')" />
         </template>

@@ -228,7 +228,7 @@ function preview(c: Chat) {
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
         />
         <div class="border-t border-ink/10 p-3">
-          <Composer :key="id" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
+          <Composer :key="id" :draft-key="`chat:${id}`" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
             <template #above><p class="h-4 truncate text-xs text-ink/65" aria-live="polite">{{ typing.label.value }}</p></template>
           </Composer>
         </div>

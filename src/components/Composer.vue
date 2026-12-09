@@ -4,7 +4,7 @@
 // (chats and channels) and posts.
 import { ImagePlus, SendHorizontal, Video, X } from '@lucide/vue'
 import { ActionList, Avatar, Button, InputTextArea, Spinner, useNotifications, type ActionListItem } from '@thekestongroup/ui'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
 import { displayName } from '../lib/nicknames'
 import { mentionAt } from '../lib/richtext'
@@ -32,6 +32,11 @@ const props = withDefaults(
     send: (body: string, attachments: Attachment[]) => Promise<void>
     /** Called (at most every few seconds) while something's being written: "… is typing". */
     typing?: () => void
+    /**
+     * Keeps what's written on this device until it's sent (e.g. "chat:<id>"),
+     * so leaving, reloading or signing in again doesn't lose it.
+     */
+    draftKey?: string
   }>(),
   { allow: () => ['image', 'gif', 'voice'], maxLength: 4000, placeholder: '' },
 )
@@ -46,7 +51,26 @@ interface Pending {
 }
 
 const { notify } = useNotifications()
+// The draft, kept per account (in localStorage) so it outlives the page.
+const draftStore = computed(() => (props.draftKey && me.value ? `keston-social-draft:${me.value.user.id}:${props.draftKey}` : undefined))
 const body = ref('')
+watch(
+  draftStore,
+  (key) => {
+    if (key && !body.value) body.value = localStorage.getItem(key) ?? ''
+  },
+  { immediate: true },
+)
+watch(body, (v) => {
+  const key = draftStore.value
+  if (!key) return
+  try {
+    if (v.trim()) localStorage.setItem(key, v)
+    else localStorage.removeItem(key)
+  } catch {
+    // Storage full or off: the draft just isn't kept.
+  }
+})
 const pending = ref<Pending[]>([])
 const sending = ref(false)
 let next = 0

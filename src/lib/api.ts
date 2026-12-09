@@ -1,4 +1,4 @@
-import { currentUser, signIn } from './auth'
+import { currentUser, renew, signIn } from './auth'
 import { t, te } from '../i18n'
 
 /**
@@ -163,13 +163,21 @@ export async function token(): Promise<string> {
 }
 
 async function call<T>(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${await token()}`, Accept: 'application/json' }
-  if (body !== undefined && !(body instanceof Blob)) headers['Content-Type'] = 'application/json'
-  const res = await fetch(`/api${path}`, {
-    method,
-    headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
-    body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
-  })
+  const send = async (bearer: string) => {
+    const headers: Record<string, string> = { Authorization: `Bearer ${bearer}`, Accept: 'application/json' }
+    if (body !== undefined && !(body instanceof Blob)) headers['Content-Type'] = 'application/json'
+    return fetch(`/api${path}`, {
+      method,
+      headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
+    })
+  }
+  let res = await send(await token())
+  // The token ran out on the way: renew it quietly and try once more.
+  if (res.status === 401) {
+    const fresh = await renew()
+    if (fresh) res = await send(fresh.access_token)
+  }
   if (res.status === 401) {
     await signIn()
     throw new ApiError(401, 'signed_out', t('errors.signingIn'))

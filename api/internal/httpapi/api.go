@@ -340,11 +340,6 @@ func (a *API) searchPeople(w http.ResponseWriter, r *http.Request, c *caller) {
 		}
 		people = keep
 	}
-	for i := range people {
-		if people[i].OrganisationID != c.org.ID || c.org.Personal {
-			people[i].Email = "" // only colleagues see each other's addresses
-		}
-	}
 	writeJSON(w, http.StatusOK, people)
 }
 
@@ -363,7 +358,6 @@ func (a *API) visibleUser(r *http.Request, c *caller, id string) (*store.User, b
 	if !canContact && !(c.user.Abilities.Public && u.Abilities.Public) {
 		return nil, false, store.ErrNotFound
 	}
-	u.Email = ""
 	return u, canContact, nil
 }
 

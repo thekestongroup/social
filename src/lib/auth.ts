@@ -23,19 +23,45 @@ export const userManager = new UserManager({
   redirect_uri: `${window.location.origin}/callback`,
   post_logout_redirect_uri: `${window.location.origin}/`,
   response_type: 'code',
-  scope: 'openid profile email',
+  // offline_access: a refresh token, so the short-lived access token is
+  // renewed in the background rather than sending them off to sign in (and
+  // losing what they were typing) every 15 minutes. Keston ID can't be
+  // framed, so there's no hidden-iframe renewal.
+  scope: 'openid profile email offline_access',
   loadUserInfo: false,
   monitorSession: false,
   // The access token lasts 15 minutes. When it runs out, signing in again
   // is a quick redirect: Keston ID still has the browser's session.
-  automaticSilentRenew: false,
+  automaticSilentRenew: true,
   userStore: new WebStorageStateStore({ store: window.sessionStorage }),
 })
 
-/** The signed-in user, if their token is still good. */
+/** The signed-in user, if their token is still good (renewed if it's run out). */
 export async function currentUser(): Promise<User | null> {
   const user = await userManager.getUser()
-  return user && !user.expired ? user : null
+  if (user && !user.expired) return user
+  return user ? renew() : null
+}
+
+let renewing: Promise<User | null> | undefined
+
+/**
+ * A fresh access token from the refresh token, without leaving the page;
+ * null if that isn't possible (no refresh token, or Keston ID said no, e.g.
+ * they signed out elsewhere). One at a time, however many calls ask.
+ */
+export function renew(): Promise<User | null> {
+  renewing ??= (async () => {
+    try {
+      const user = await userManager.getUser()
+      return user?.refresh_token ? await userManager.signinSilent() : null
+    } catch {
+      return null
+    } finally {
+      renewing = undefined
+    }
+  })()
+  return renewing
 }
 
 // Set on signing out, so the next sign-in starts at Keston ID's account
@@ -116,5 +142,7 @@ export async function signInAsActiveAccount(returnTo: string) {
  */
 export function signOut() {
   sessionStorage.setItem(SIGNED_OUT, '1')
+  // Unsent drafts (Composer) don't stay behind on a shared computer.
+  for (const key of Object.keys(localStorage)) if (key.startsWith('keston-social-draft:')) localStorage.removeItem(key)
   return userManager.signoutRedirect()
 }
