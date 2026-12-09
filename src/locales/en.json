@@ -325,6 +325,9 @@
     "editLabel": "Edit message",
     "edited": "(edited)",
     "more": "More for this message",
+    "copyLink": "Copy message link",
+    "linkCopied": "Link copied",
+    "couldntCopy": "Couldn't copy the link",
     "deleteTitle": "Delete this message?",
     "deleteDescription": "It's deleted for everyone. This can't be undone."
   },

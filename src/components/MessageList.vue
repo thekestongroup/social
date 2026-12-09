@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Messages in a chat or a channel, oldest at the top. The list stays at the
 // bottom as messages arrive, unless you've scrolled up to read.
-import { Check, CheckCheck, Pencil, Trash2 } from '@lucide/vue'
+import { Check, CheckCheck, Link2, Pencil, Trash2 } from '@lucide/vue'
 import { Avatar, Button, ConfirmDialog, Input, Menu, RelativeTime, useNotifications } from '@thekestongroup/ui'
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { api, type Message, type Read, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
@@ -27,6 +27,8 @@ const props = defineProps<{
   /** In a chat: who's in it (for "Seen by"). */
   members?: User[]
   group?: boolean
+  /** Where this chat or channel is (e.g. /messages/<id>), for links to its messages. */
+  link: string
 }>()
 const emit = defineEmits<{ older: []; changed: [m: Message]; removed: [id: string] }>()
 const { notify } = useNotifications()
@@ -103,6 +105,41 @@ async function remove() {
   }
 }
 
+// Links to a message: the chat or channel, with ?message=<id> (only people
+// who can see it can open it).
+async function copyLink(m: Message) {
+  try {
+    await navigator.clipboard.writeText(`${location.origin}${props.link}?message=${m.id}`)
+    notify({ type: 'success', title: t('messages.linkCopied'), compact: true })
+  } catch (e) {
+    notify({ type: 'error', title: t('messages.couldntCopy'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+// Opened from a link: scroll to that message and light it up for a moment,
+// loading older messages until it's there.
+const route = useRoute()
+const target = computed(() => (typeof route.query.message === 'string' ? route.query.message : undefined))
+const lit = ref<string>()
+let found: string | undefined
+let tries = 0
+watch(
+  [target, () => props.messages.length, () => props.loadingMore],
+  ([id]) => {
+    if (!id || found === id || !props.messages.length || props.loadingMore) return
+    if (props.messages.some((m) => m.id === id)) {
+      found = id
+      void nextTick(() => {
+        document.getElementById(`message-${id}`)?.scrollIntoView({ block: 'center' })
+        atBottom = false
+        lit.value = id
+        setTimeout(() => lit.value === id && (lit.value = undefined), 2500)
+      })
+    } else if (props.hasMore && tries++ < 20) emit('older')
+  },
+  { immediate: true },
+)
+
 function actions(m: Message) {
   const mine = m.author?.id === me.value?.user.id
   const items = []
@@ -111,6 +148,7 @@ function actions(m: Message) {
     const old = tooOld(m)
     items.push({ label: t('messages.edit'), icon: Pencil, disabled: old, hint: old ? t('messages.tooOld') : undefined, onSelect: () => edit(m) })
   }
+  if (!m.deleted) items.push({ label: t('messages.copyLink'), icon: Link2, onSelect: () => copyLink(m) })
   if ((mine || props.moderator) && !m.deleted) items.push({ label: t('common.delete'), icon: Trash2, onSelect: () => (deleting.value = m) })
   return items
 }
@@ -145,6 +183,13 @@ const receipt = computed(() => {
   return { read: all, text: t('receipts.seenBy', { names: names.join(', ') }, names.length) }
 })
 
+// The receipt sits by the name at the top of the group your latest message is in.
+const receiptAt = computed(() => {
+  let i = lastMine.value
+  while (i > 0 && !startsGroup(i)) i--
+  return i
+})
+
 // A new day, or more than a few minutes since: show who and when again.
 function startsGroup(i: number) {
   const m = props.messages[i]
@@ -154,14 +199,19 @@ function startsGroup(i: number) {
 </script>
 
 <template>
-  <ol ref="list" class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-4 sm:px-4" :aria-label="t('titles.messages')" @scroll="scrolled">
+  <ol ref="list" class="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-4 sm:px-4" :aria-label="t('titles.messages')" @scroll="scrolled">
     <li v-if="hasMore" class="flex justify-center pb-3">
       <Button size="sm" :status="loadingMore ? 'loading' : 'idle'" @click="emit('older')">{{ t('messages.older') }}</Button>
     </li>
     <li
       v-for="(m, i) in messages"
+      :id="`message-${m.id}`"
       :key="m.id"
-      :class="['group flex gap-3 rounded-lg px-2 hover:bg-hover', startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5']"
+      :class="[
+        'group flex gap-3 rounded-lg px-2 transition-colors duration-700 hover:bg-hover',
+        startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5',
+        lit === m.id && 'bg-hover ring-2 ring-focus ring-inset',
+      ]"
     >
       <div class="w-8 shrink-0">
         <RouterLink v-if="startsGroup(i) && m.author" :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
@@ -175,6 +225,11 @@ function startsGroup(i: number) {
           <span class="font-bold">{{ displayName(m.author) }}</span>
           <span v-if="m.author && !m.author.personal && m.author.organisationId !== me?.organisation.id" class="text-ink/65"> · {{ m.author.organisation }}</span>
           <RelativeTime :date="m.createdAt" class="ml-1.5 text-xs text-ink/65" />
+          <span v-if="i === receiptAt && receipt" class="ml-1.5 inline-flex items-center gap-1 align-middle text-xs text-ink/65">
+            <CheckCheck v-if="receipt.read" class="size-3.5 text-blue-fg" aria-hidden="true" />
+            <Check v-else class="size-3.5" aria-hidden="true" />
+            {{ receipt.text }}
+          </span>
         </p>
         <p v-if="m.deleted" class="text-sm text-ink/65 italic">{{ t('messages.wasDeleted') }}</p>
         <form v-else-if="editing === m.id" class="flex gap-2" @submit.prevent="saveEdit(m)">
@@ -194,11 +249,6 @@ function startsGroup(i: number) {
             class="mt-1"
             @update:reactions="(r) => emit('changed', { ...m, reactions: r })"
           />
-          <p v-if="i === lastMine && receipt" class="flex items-center gap-1 text-xs text-ink/65">
-            <CheckCheck v-if="receipt.read" class="size-3.5 text-blue-fg" aria-hidden="true" />
-            <Check v-else class="size-3.5" aria-hidden="true" />
-            {{ receipt.text }}
-          </p>
         </template>
       </div>
       <ReactionPicker

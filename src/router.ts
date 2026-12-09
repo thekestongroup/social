@@ -9,6 +9,8 @@ declare module 'vue-router' {
     title?: string
     /** Signing in isn't needed (the sign-in callback). */
     public?: boolean
+    /** The page fills the screen under the header (chats, servers): no footer, no page scrolling. */
+    fill?: boolean
   }
 }
 
@@ -24,9 +26,9 @@ export const router = createRouter({
         { path: 'posts/:id', component: () => import('./pages/PostPage.vue'), props: true, meta: { title: 'titles.post' } },
         { path: 'shorts', component: () => import('./pages/Shorts.vue'), meta: { title: 'titles.shorts' } },
         { path: 'videos', component: () => import('./pages/Videos.vue'), meta: { title: 'titles.videos' } },
-        { path: 'messages/:id?', component: () => import('./pages/Messages.vue'), props: true, meta: { title: 'titles.messages' } },
+        { path: 'messages/:id?', component: () => import('./pages/Messages.vue'), props: true, meta: { title: 'titles.messages', fill: true } },
         { path: 'servers', component: () => import('./pages/Servers.vue'), meta: { title: 'titles.servers' } },
-        { path: 'servers/:id/:channel?', component: () => import('./pages/ServerPage.vue'), props: true, meta: { title: 'titles.server' } },
+        { path: 'servers/:id/:channel?', component: () => import('./pages/ServerPage.vue'), props: true, meta: { title: 'titles.server', fill: true } },
         { path: 'directory', component: () => import('./pages/Directory.vue'), meta: { title: 'titles.directory' } },
         { path: 'directory/:id', component: () => import('./pages/Profile.vue'), props: true, meta: { title: 'titles.profile' } },
         { path: 'tags/:tag', component: () => import('./pages/Tag.vue'), props: true, meta: { title: 'titles.tag' } },

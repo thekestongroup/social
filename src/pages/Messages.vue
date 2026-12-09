@@ -177,7 +177,7 @@ function preview(c: Chat) {
 </script>
 
 <template>
-  <div class="flex h-[calc(100dvh-4rem)] min-h-0 w-full">
+  <div class="flex h-[calc(100dvh-3rem)] min-h-0 w-full">
     <!-- The list of chats -->
     <aside :class="['flex w-full min-h-0 flex-col border-r border-ink/10 md:w-80 md:shrink-0', id && 'max-md:hidden']" :aria-label="t('chats.chats')">
       <div class="flex items-center justify-between gap-2 p-4">
@@ -232,6 +232,7 @@ function preview(c: Chat) {
           :reads="chat.reads"
           :members="chat.members"
           :group="chat.isGroup"
+          :link="`/messages/${chat.id}`"
           @older="older"
           @changed="upsert"
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
