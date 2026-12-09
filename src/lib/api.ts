@@ -138,6 +138,8 @@ export interface LauncherApp {
   href: string
   icon?: string
   logoUrl?: string
+  /** Signs in with Keston ID, so the launcher adds the login hint. */
+  signsIn?: boolean
 }
 
 export class ApiError extends Error {

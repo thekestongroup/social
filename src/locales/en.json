@@ -347,7 +347,7 @@
     "organisationDecides": "{organisation} decides who can mention you.",
     "mentions": {
       "label": "Who can mention you",
-      "helper": "Mentioning you (@ and your username) links to your profile. Friends are people who follow each other.",
+      "helper": "Mentioning you ({'@'} and your username) links to your profile. Friends are people who follow each other.",
       "everyone": "Everyone",
       "everyoneDescription": "Anyone on Keston Social.",
       "friends_of_friends": "Friends of friends",
@@ -356,6 +356,10 @@
       "friendsDescription": "Only people you follow who follow you back.",
       "no_one": "No one",
       "no_oneDescription": "No one can mention you."
-    }
+    },
+    "description": "How Keston Social works for you.",
+    "account": "Your account",
+    "accountDescription": "Your name, username and profile picture are your Keston account's, the same in every Keston app.",
+    "manageAccount": "Manage your Keston account"
   }
 }

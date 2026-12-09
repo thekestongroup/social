@@ -1,21 +1,27 @@
 <script setup lang="ts">
-// Your Keston Social settings. Privacy (personal accounts): who may
-// @mention you. In an organisation, it decides.
-import { AsyncState, Card, PageHeader, PageSection, RadioGroup, useNotifications } from '@thekestongroup/ui'
-import { onMounted, ref } from 'vue'
-import { api, type MentionPrivacy } from '../lib/api'
-import { me } from '../lib/session'
+// Your Keston Social settings:
+// - Privacy: who may @mention you (personal accounts; in an organisation,
+//   it decides).
+// - Your account: your name, username and picture are your Keston account's,
+//   the same in every Keston app, so they're changed in Keston ID.
+import { ExternalLink } from '@lucide/vue'
+import { AsyncState, Button, Card, PageHeader, Select, SettingsRow, useNotifications } from '@thekestongroup/ui'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { api, type MentionPrivacy } from '../lib/api'
+import { idUrl } from '../lib/auth'
+import { me } from '../lib/session'
 
 const { t } = useI18n()
 const { notify } = useNotifications()
 
+const personal = computed(() => me.value?.organisation.personal === true)
 const mentions = ref<MentionPrivacy>()
-const loading = ref(true)
+const loading = ref(false)
 const error = ref<string | null>(null)
-const personal = () => !!me.value?.organisation.personal
 
 async function load() {
+  loading.value = true
   error.value = null
   try {
     mentions.value = (await api.privacy()).mentions
@@ -26,11 +32,11 @@ async function load() {
   }
 }
 onMounted(() => {
-  if (personal()) void load()
+  if (personal.value) void load()
 })
 
 // Saved as soon as it's picked.
-async function pick(v: string | number | boolean | undefined) {
+async function pick(v: unknown) {
   const was = mentions.value
   mentions.value = v as MentionPrivacy
   try {
@@ -42,28 +48,42 @@ async function pick(v: string | number | boolean | undefined) {
   }
 }
 
-const options = (['everyone', 'friends_of_friends', 'friends', 'no_one'] as const).map((v) => ({
-  value: v,
-  label: t(`settings.mentions.${v}`),
-  description: t(`settings.mentions.${v}Description`),
-}))
+const options = computed(() =>
+  (['everyone', 'friends_of_friends', 'friends', 'no_one'] as const).map((v) => ({
+    value: v,
+    label: t(`settings.mentions.${v}`),
+    description: t(`settings.mentions.${v}Description`),
+  })),
+)
+const accountUrl = computed(() => `${idUrl()}/account`)
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
-    <PageHeader :title="t('titles.settings')" />
-    <PageSection :title="t('settings.privacy')" :description="personal() ? undefined : t('settings.organisationDecides', { organisation: me?.organisation.name ?? '' })">
-      <AsyncState v-if="personal()" :loading="loading" :error="error" retryable @retry="load">
-        <Card padding="md">
-          <RadioGroup
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+    <PageHeader :title="t('titles.settings')" :description="t('settings.description')" />
+
+    <Card :title="t('settings.privacy')" :description="personal ? undefined : t('settings.organisationDecides', { organisation: me?.organisation.name ?? '' })">
+      <AsyncState v-if="personal" :loading="loading" :error="error" retryable @retry="load">
+        <SettingsRow :label="t('settings.mentions.label')" :description="t('settings.mentions.helper')">
+          <Select
             :model-value="mentions"
             :label="t('settings.mentions.label')"
-            :helper="t('settings.mentions.helper')"
+            hide-label
             :options="options"
+            class="sm:w-64"
             @update:model-value="pick"
           />
-        </Card>
+        </SettingsRow>
       </AsyncState>
-    </PageSection>
+    </Card>
+
+    <Card :title="t('settings.account')" :description="t('settings.accountDescription')">
+      <div>
+        <Button as="a" :href="accountUrl">
+          {{ t('settings.manageAccount') }}
+          <template #trailing><ExternalLink /></template>
+        </Button>
+      </div>
+    </Card>
   </div>
 </template>

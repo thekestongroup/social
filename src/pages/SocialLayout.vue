@@ -59,7 +59,8 @@ const user = computed(() =>
     : undefined,
 )
 
-// The launcher: the Keston apps this account can use (Keston ID decides).
+// The launcher: the apps this account can use (Keston ID decides). Just
+// Keston Social until they load, or if they can't.
 // public/brand has the logo (the header) and the app icon (the launcher, and
 // Keston ID's sign-in page).
 const brandLogo = '/brand/social-logo.svg'
@@ -68,10 +69,16 @@ const launcherApps = ref<AppLauncherApp[]>()
 async function loadLauncher() {
   launcherApps.value = await api
     .launcher()
-    .then((list) => {
-      const apps: AppLauncherApp[] = list.map((a) => ({ id: a.id, label: a.label, href: a.href, icon: a.icon ?? (a.logoUrl ? { light: a.logoUrl } : undefined) }))
-      return apps.some((a) => a.id === 'social') ? apps : [...apps, ownApp]
-    })
+    // As Keston ID lists them, so it's the same list in every Keston app.
+    .then((list) =>
+      list.map((a): AppLauncherApp => ({
+        id: a.id,
+        label: a.label,
+        href: a.href,
+        icon: a.icon ?? (a.logoUrl ? { light: a.logoUrl } : undefined),
+        signsIn: a.signsIn,
+      })),
+    )
     .catch(() => undefined)
 }
 
