@@ -8,6 +8,8 @@ import { RouterLink } from 'vue-router'
 import { api, type Message } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
+import ReactionPicker from './ReactionPicker.vue'
+import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
 import RichText from './RichText.vue'
 import { useI18n } from 'vue-i18n'
@@ -23,6 +25,23 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ older: []; changed: [m: Message]; removed: [id: string] }>()
 const { notify } = useNotifications()
+
+// Reacting from the hover button: through the message's reactions row if it
+// has one (same toggling), otherwise straight to the server.
+const reactionRows = new Map<string, InstanceType<typeof Reactions>>()
+function setReactions(id: string, el: unknown) {
+  if (el) reactionRows.set(id, el as InstanceType<typeof Reactions>)
+  else reactionRows.delete(id)
+}
+async function react(m: Message, emoji: string) {
+  const row = reactionRows.get(m.id)
+  if (row) return row.toggle(emoji)
+  try {
+    emit('changed', { ...m, reactions: await api.reactToMessage(m.id, emoji, true) })
+  } catch (e) {
+    notify({ type: 'error', title: t('reactions.couldntReact'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
 const list = ref<HTMLElement>()
 
 let atBottom = true
@@ -131,8 +150,22 @@ function startsGroup(i: number) {
         <template v-else>
           <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
           <Attachments :items="m.attachments" compact />
+          <Reactions
+            v-if="m.reactions?.length"
+            :ref="(el) => setReactions(m.id, el)"
+            :reactions="m.reactions"
+            :react="(emoji, on) => api.reactToMessage(m.id, emoji, on)"
+            no-add
+            class="mt-1"
+            @update:reactions="(r) => emit('changed', { ...m, reactions: r })"
+          />
         </template>
       </div>
+      <ReactionPicker
+        v-if="!m.deleted && editing !== m.id"
+        class="opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
+        @pick="(e) => react(m, e)"
+      />
       <Menu
         v-if="actions(m).length && editing !== m.id"
         :items="actions(m)"

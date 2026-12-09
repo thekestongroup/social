@@ -8,6 +8,7 @@ import { RouterLink } from 'vue-router'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count, me } from '../lib/session'
 import Attachments from './Attachments.vue'
+import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
 import RichText from './RichText.vue'
 import { useI18n } from 'vue-i18n'
@@ -26,6 +27,11 @@ const { notify } = useNotifications()
 
 const mine = computed(() => props.post.author.id === me.value?.user.id)
 const outsider = computed(() => !props.post.author.personal && props.post.author.organisationId !== me.value?.organisation.id)
+
+// Reactions: on replies (the comments under a post).
+function setReactions(r: NonNullable<Post['reactions']>) {
+  props.post.reactions = r
+}
 
 async function like() {
   const p = props.post
@@ -119,6 +125,12 @@ const more = computed(() => [
           <template v-if="post.replies">{{ t('posts.replyCount', { n: count(post.replies) }, post.replies) }}</template>
           <template v-else>{{ t('posts.reply') }}</template>
         </Button>
+        <Reactions
+          v-if="post.replyTo"
+          :reactions="post.reactions ?? []"
+          :react="(emoji, on) => api.reactToPost(post.id, emoji, on)"
+          @update:reactions="setReactions"
+        />
       </footer>
     </div>
     <ConfirmDialog

@@ -30,6 +30,8 @@ type Post struct {
 	// Who it mentions (IDs, then filled in by the API).
 	MentionIDs []string `json:"-"`
 	Mentions   []User   `json:"mentions"`
+	// Filled in by the API, for whoever's looking.
+	Reactions []Reaction `json:"reactions"`
 }
 
 type ReplyingTo struct {

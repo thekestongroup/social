@@ -384,5 +384,11 @@
     "account": "Your account",
     "accountDescription": "Your name, username and profile picture are your Keston account's, the same in every Keston app.",
     "manageAccount": "Manage your Keston account"
+  },
+  "reactions": {
+    "add": "Add a reaction",
+    "reactWith": "React with {emoji}",
+    "label": "{emoji}: {n} reaction | {emoji}: {n} reaction | {emoji}: {n} reactions",
+    "couldntReact": "Couldn't react"
   }
 }
