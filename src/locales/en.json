@@ -503,6 +503,14 @@
       "video": "Sent a video",
       "voice": "Sent a voice message",
       "gif": "Sent a GIF"
+    },
+    "prompt": {
+      "title": "Don’t miss out",
+      "description": "Turn on notifications to stay connected. We’ll let you know when friends message you or mention you, even when Keston Social is closed.",
+      "homeScreen": "Get notifications when friends message you or mention you. On an iPhone or iPad, add Keston Social to your home screen first, then turn them on.",
+      "turnOn": "Turn on notifications",
+      "showMe": "Show me how",
+      "notNow": "Not now"
     }
   }
 }

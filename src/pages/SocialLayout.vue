@@ -2,6 +2,7 @@
 // Every signed-in page: the header, the sidebar (pages, and your servers),
 // and live updates for the chats and servers lists.
 import InstallApp from '../components/InstallApp.vue'
+import NotificationPrompt from '../components/NotificationPrompt.vue'
 import { installed, offerInstall } from '../lib/install'
 import { CircleUserRound, Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
 import { AppShell, Button, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
@@ -193,4 +194,5 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
     <RouterView :key="route.params.id as string" />
   </AppShell>
   <InstallApp v-if="offerInstall" v-model:open="installing" />
+  <NotificationPrompt v-if="me" @install="installing = true" />
 </template>
