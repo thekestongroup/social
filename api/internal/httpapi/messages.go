@@ -31,6 +31,9 @@ type attachment struct {
 	Width       int      `json:"width,omitempty"`
 	Height      int      `json:"height,omitempty"`
 	Title       string   `json:"title,omitempty"`
+	// A ThumbHash of the picture or video poster, for a blurry version of
+	// it while it loads. Added as they're sent.
+	Placeholder string `json:"placeholder,omitempty"`
 	// Added as they're sent, for a processed video: its HLS stream and
 	// poster. Processing: it's still being processed (it plays as uploaded).
 	Stream     string `json:"stream,omitempty"`
@@ -86,7 +89,7 @@ func (a *API) withLinks(ctx context.Context, lists ...*json.RawMessage) {
 			parsed[i] = nil
 		}
 		for _, at := range parsed[i] {
-			if at.Kind == "video" && at.MediaID != "" {
+			if (at.Kind == "video" || at.Kind == "image") && at.MediaID != "" {
 				ids = append(ids, at.MediaID)
 			}
 		}
@@ -126,6 +129,11 @@ func (a *API) withLinks(ctx context.Context, lists ...*json.RawMessage) {
 			}
 			if m.Duration != nil {
 				at.Duration = m.Duration
+			}
+			if m.Placeholder != nil {
+				at.Placeholder = *m.Placeholder
+			} else {
+				a.makePlaceholder(m)
 			}
 		}
 		b, _ := json.Marshal(list)

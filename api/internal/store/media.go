@@ -24,14 +24,16 @@ type Media struct {
 	Poster   bool `json:"-"`
 	Original bool `json:"-"`
 	Attempts int  `json:"-"`
+	// A ThumbHash (base64) of the picture or video poster; nil: not made yet.
+	Placeholder *string `json:"-"`
 }
 
 const mediaColumns = `id, owner_id, kind, content_type, size, duration, coalesce(width, 0), coalesce(height, 0), created_at,
-	status, stream, poster, original, attempts`
+	status, stream, poster, original, attempts, placeholder`
 
 func scanMedia(row interface{ Scan(...any) error }, m *Media) error {
 	return row.Scan(&m.ID, &m.OwnerID, &m.Kind, &m.ContentType, &m.Size, &m.Duration, &m.Width, &m.Height, &m.CreatedAt,
-		&m.Status, &m.Stream, &m.Poster, &m.Original, &m.Attempts)
+		&m.Status, &m.Stream, &m.Poster, &m.Original, &m.Attempts, &m.Placeholder)
 }
 
 // CreateMedia: a new file, its status m.Status ("" for ready).
@@ -193,5 +195,11 @@ func (s *Store) Unprocessed(ctx context.Context, id string) error {
 func (s *Store) HandBack(ctx context.Context, id string) error {
 	_, err := s.DB.Exec(ctx, `UPDATE media SET processing_at = NULL, attempts = greatest(attempts - 1, 0)
 		WHERE id = $1 AND status = 'processing'`, id)
+	return err
+}
+
+// SetPlaceholder: a picture's ThumbHash ("" if it couldn't be made).
+func (s *Store) SetPlaceholder(ctx context.Context, id, hash string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE media SET placeholder = $2 WHERE id = $1`, id, hash)
 	return err
 }

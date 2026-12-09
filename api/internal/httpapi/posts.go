@@ -297,6 +297,9 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
+	if kind == "image" {
+		a.makePlaceholder(m)
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": m.ID, "kind": kind, "contentType": ct, "url": a.signer.URL(m.ID),
 		"width": m.Width, "height": m.Height})
 }
