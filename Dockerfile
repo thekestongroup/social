@@ -25,8 +25,10 @@ RUN CGO_ENABLED=0 go build -tags nodynamic -trimpath -ldflags="-s -w" -o /keston
 
 # ── 3. Run it, with ffmpeg (videos are processed: api/internal/worker), as a
 # non-root user. Settings come from the environment: see api/internal/config.
+# apk upgrade: Alpine's security fixes come out between its base images.
 FROM alpine:3.22
-RUN apk add --no-cache ffmpeg ca-certificates \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ffmpeg ca-certificates \
  && adduser -D -H -u 65532 nonroot
 USER 65532:65532
 COPY --from=server /keston-social /keston-social
