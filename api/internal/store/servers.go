@@ -215,7 +215,8 @@ func (s *Store) ServerMembers(ctx context.Context, serverID string) ([]User, []s
 		var u User
 		var role string
 		if err := rows.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
-			&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &role); err != nil {
+			&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &u.Abilities.Emails,
+			&u.Abilities.Presence, &u.Abilities.Receipts, &u.LastSeen, &u.ReadReceipts, &role); err != nil {
 			return nil, nil, err
 		}
 		users, roles = append(users, u), append(roles, role)

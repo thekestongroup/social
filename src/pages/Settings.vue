@@ -1,15 +1,16 @@
 <script setup lang="ts">
 // Your Keston Social settings:
-// - Privacy: who may @mention you (personal accounts; in an organisation,
-//   it decides).
+// - Privacy: who may @mention you, who sees when you're online and last
+//   seen, and read receipts (personal accounts; in an organisation, it
+//   decides, and you see what it chose).
 // - On this device: when pictures and videos load.
 // - Your account: your name, username and picture are your Keston account's,
 //   the same in every Keston app, so they're changed in Keston ID.
 import { ExternalLink } from '@lucide/vue'
-import { AsyncState, Button, Card, PageHeader, Select, SettingsRow, useNotifications } from '@thekestongroup/ui'
+import { AsyncState, Button, Card, PageHeader, Select, SettingsRow, Switch, useNotifications } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api, type MentionPrivacy } from '../lib/api'
+import { api, type Privacy } from '../lib/api'
 import { idUrl } from '../lib/auth'
 import { mediaLoading, setMediaLoading, type MediaLoading } from '../lib/dataSaver'
 import { me } from '../lib/session'
@@ -18,7 +19,7 @@ const { t } = useI18n()
 const { notify } = useNotifications()
 
 const personal = computed(() => me.value?.organisation.personal === true)
-const mentions = ref<MentionPrivacy>()
+const privacy = ref<Privacy>()
 const loading = ref(false)
 const error = ref<string | null>(null)
 
@@ -26,26 +27,25 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    mentions.value = (await api.privacy()).mentions
+    privacy.value = await api.privacy()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     loading.value = false
   }
 }
-onMounted(() => {
-  if (personal.value) void load()
-})
+onMounted(load)
 
 // Saved as soon as it's picked.
-async function pick(v: unknown) {
-  const was = mentions.value
-  mentions.value = v as MentionPrivacy
+async function save(change: Partial<Omit<Privacy, 'personal'>>) {
+  if (!privacy.value) return
+  const was = { ...privacy.value }
+  privacy.value = { ...privacy.value, ...change }
   try {
-    await api.setPrivacy(v as MentionPrivacy)
+    privacy.value = await api.setPrivacy(change)
     notify({ type: 'success', title: t('settings.saved') })
   } catch (e) {
-    mentions.value = was
+    privacy.value = was
     notify({ type: 'error', title: t('settings.couldntSave'), description: e instanceof Error ? e.message : String(e) })
   }
 }
@@ -55,6 +55,13 @@ const options = computed(() =>
     value: v,
     label: t(`settings.mentions.${v}`),
     description: t(`settings.mentions.${v}Description`),
+  })),
+)
+const lastSeenOptions = computed(() =>
+  (['everyone', 'friends', 'no_one'] as const).map((v) => ({
+    value: v,
+    label: t(`settings.lastSeen.${v}`),
+    description: t(`settings.lastSeen.${v}Description`),
   })),
 )
 const mediaOptions = computed(() =>
@@ -76,17 +83,41 @@ const accountUrl = computed(() => `${idUrl()}/account`)
     <PageHeader :title="t('titles.settings')" :description="t('settings.description')" />
 
     <Card :title="t('settings.privacy')" :description="personal ? undefined : t('settings.organisationDecides', { organisation: me?.organisation.name ?? '' })">
-      <AsyncState v-if="personal" :loading="loading" :error="error" retryable @retry="load">
-        <SettingsRow :label="t('settings.mentions.label')" :description="t('settings.mentions.helper')">
-          <Select
-            :model-value="mentions"
-            :label="t('settings.mentions.label')"
-            hide-label
-            :options="options"
-            class="sm:w-64"
-            @update:model-value="pick"
-          />
-        </SettingsRow>
+      <AsyncState :loading="loading" :error="error" retryable @retry="load">
+        <div v-if="privacy" class="flex flex-col gap-4">
+          <SettingsRow v-if="personal" :label="t('settings.mentions.label')" :description="t('settings.mentions.helper')">
+            <Select
+              :model-value="privacy.mentions"
+              :label="t('settings.mentions.label')"
+              hide-label
+              :options="options"
+              class="sm:w-64"
+              @update:model-value="(v) => save({ mentions: v as Privacy['mentions'] })"
+            />
+          </SettingsRow>
+          <SettingsRow :label="t('settings.lastSeen.label')" :description="t('settings.lastSeen.helper')">
+            <Select
+              v-if="personal"
+              :model-value="privacy.lastSeen"
+              :label="t('settings.lastSeen.label')"
+              hide-label
+              :options="lastSeenOptions"
+              class="sm:w-64"
+              @update:model-value="(v) => save({ lastSeen: v as Privacy['lastSeen'] })"
+            />
+            <span v-else class="text-sm">{{ privacy.lastSeen === 'no_one' ? t('settings.notShared') : t('settings.shared') }}</span>
+          </SettingsRow>
+          <SettingsRow :label="t('settings.readReceipts.label')" :description="t('settings.readReceipts.helper')">
+            <Switch
+              v-if="personal"
+              :model-value="privacy.readReceipts"
+              :label="t('settings.readReceipts.label')"
+              hide-label
+              @update:model-value="(v: boolean) => save({ readReceipts: v })"
+            />
+            <span v-else class="text-sm">{{ privacy.readReceipts ? t('settings.on') : t('settings.off') }}</span>
+          </SettingsRow>
+        </div>
       </AsyncState>
     </Card>
 

@@ -2,52 +2,154 @@
   "policies": [
     {
       "key": "messages.edit",
-      "title": { "en-GB": "Editing messages" },
-      "description": { "en-GB": "Change their messages after sending them, in chats and server channels. Edited messages say so." },
-      "question": { "en-GB": "Who can edit their messages" },
-      "allowLabel": { "en-GB": "Can edit" },
-      "denyLabel": { "en-GB": "Can’t edit" },
+      "title": {
+        "en-GB": "Editing messages"
+      },
+      "description": {
+        "en-GB": "Change their messages after sending them, in chats and server channels. Edited messages say so."
+      },
+      "question": {
+        "en-GB": "Who can edit their messages"
+      },
+      "allowLabel": {
+        "en-GB": "Can edit"
+      },
+      "denyLabel": {
+        "en-GB": "Can’t edit"
+      },
       "default": false,
       "choices": [
         {
           "key": "messages.editWindow",
-          "title": { "en-GB": "How long they can edit for" },
-          "description": { "en-GB": "After sending a message." },
+          "title": {
+            "en-GB": "How long they can edit for"
+          },
+          "description": {
+            "en-GB": "After sending a message."
+          },
           "default": "1h",
           "options": [
-            { "value": "15m", "label": { "en-GB": "15 minutes" } },
-            { "value": "1h", "label": { "en-GB": "1 hour" } },
-            { "value": "24h", "label": { "en-GB": "24 hours" } },
-            { "value": "always", "label": { "en-GB": "Any time" } }
+            {
+              "value": "15m",
+              "label": {
+                "en-GB": "15 minutes"
+              }
+            },
+            {
+              "value": "1h",
+              "label": {
+                "en-GB": "1 hour"
+              }
+            },
+            {
+              "value": "24h",
+              "label": {
+                "en-GB": "24 hours"
+              }
+            },
+            {
+              "value": "always",
+              "label": {
+                "en-GB": "Any time"
+              }
+            }
           ]
         }
       ]
     },
     {
       "key": "contact.outside",
-      "title": { "en-GB": "Messages with people outside" },
-      "description": { "en-GB": "Message, and be messaged by, people in other organisations who are allowed to, and personal accounts." },
-      "question": { "en-GB": "Who can message people outside" },
-      "allowLabel": { "en-GB": "Allowed" },
-      "denyLabel": { "en-GB": "Not allowed" },
+      "title": {
+        "en-GB": "Messages with people outside"
+      },
+      "description": {
+        "en-GB": "Message, and be messaged by, people in other organisations who are allowed to, and personal accounts."
+      },
+      "question": {
+        "en-GB": "Who can message people outside"
+      },
+      "allowLabel": {
+        "en-GB": "Allowed"
+      },
+      "denyLabel": {
+        "en-GB": "Not allowed"
+      },
       "default": false
     },
     {
       "key": "posts.public",
-      "title": { "en-GB": "Public posts" },
-      "description": { "en-GB": "Post publicly, and see public posts from outside the organisation." },
-      "question": { "en-GB": "Who can post publicly" },
-      "allowLabel": { "en-GB": "Allowed" },
-      "denyLabel": { "en-GB": "Not allowed" },
+      "title": {
+        "en-GB": "Public posts"
+      },
+      "description": {
+        "en-GB": "Post publicly, and see public posts from outside the organisation."
+      },
+      "question": {
+        "en-GB": "Who can post publicly"
+      },
+      "allowLabel": {
+        "en-GB": "Allowed"
+      },
+      "denyLabel": {
+        "en-GB": "Not allowed"
+      },
       "default": false
     },
     {
       "key": "people.emails",
-      "title": { "en-GB": "Colleagues’ email addresses" },
-      "description": { "en-GB": "See the email addresses of people in the organisation, on their profiles and when finding people. People outside it never see them." },
-      "question": { "en-GB": "Who can see colleagues’ email addresses" },
-      "allowLabel": { "en-GB": "Can see" },
-      "denyLabel": { "en-GB": "Can’t see" },
+      "title": {
+        "en-GB": "Colleagues’ email addresses"
+      },
+      "description": {
+        "en-GB": "See the email addresses of people in the organisation, on their profiles and when finding people. People outside it never see them."
+      },
+      "question": {
+        "en-GB": "Who can see colleagues’ email addresses"
+      },
+      "allowLabel": {
+        "en-GB": "Can see"
+      },
+      "denyLabel": {
+        "en-GB": "Can’t see"
+      },
+      "default": true
+    },
+    {
+      "key": "people.presence",
+      "title": {
+        "en-GB": "Online status and last seen"
+      },
+      "description": {
+        "en-GB": "Show when they’re online or away, and when they were last on Keston Social, to the people they can message. People who don’t share theirs can’t see anyone else’s."
+      },
+      "question": {
+        "en-GB": "Who shares their online status"
+      },
+      "allowLabel": {
+        "en-GB": "Shared"
+      },
+      "denyLabel": {
+        "en-GB": "Not shared"
+      },
+      "default": true
+    },
+    {
+      "key": "messages.readReceipts",
+      "title": {
+        "en-GB": "Read receipts"
+      },
+      "description": {
+        "en-GB": "In chats, show the people who sent a message when it’s been read. People without read receipts can’t see when others have read theirs."
+      },
+      "question": {
+        "en-GB": "Who sends read receipts"
+      },
+      "allowLabel": {
+        "en-GB": "Sent"
+      },
+      "denyLabel": {
+        "en-GB": "Not sent"
+      },
       "default": true
     }
   ],

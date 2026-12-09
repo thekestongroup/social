@@ -255,6 +255,12 @@ func (a *API) chats(w http.ResponseWriter, r *http.Request, c *caller) {
 		}
 	}
 	a.withLinks(r.Context(), lists...)
+	for i := range list {
+		if list[i].Reads, err = a.st.ChatReads(r.Context(), list[i].ID, c.user); err != nil {
+			serverError(w, r, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -333,6 +339,10 @@ func (a *API) writeChat(w http.ResponseWriter, r *http.Request, c *caller, id st
 	}
 	if ch.Last != nil {
 		a.withLinks(r.Context(), &ch.Last.Attachments)
+	}
+	if ch.Reads, err = a.st.ChatReads(r.Context(), ch.ID, c.user); err != nil {
+		serverError(w, r, err)
+		return
 	}
 	writeJSON(w, status, ch)
 }
@@ -468,6 +478,12 @@ func (a *API) readChat(w http.ResponseWriter, r *http.Request, c *caller) {
 	if err := a.st.MarkChatRead(r.Context(), id, c.user.ID); err != nil {
 		serverError(w, r, err)
 		return
+	}
+	// Read receipts: tell the others, so "Seen" shows straight away.
+	if c.user.SendsReceipts() {
+		if ids, err := a.st.ChatMemberIDs(r.Context(), id); err == nil {
+			a.hub.Publish(r.Context(), live.Event{To: uniqueIDs(ids, c.user.ID), Type: "read", ChatID: id, UserID: c.user.ID})
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

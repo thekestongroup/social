@@ -22,6 +22,31 @@ export interface User {
 /** Who may @mention a personal account (Settings → Privacy). Friends: people who follow each other. */
 export type MentionPrivacy = 'no_one' | 'friends' | 'friends_of_friends' | 'everyone'
 
+/** Who sees a personal account's online status and last seen (Settings → Privacy). */
+export type LastSeenPrivacy = 'no_one' | 'friends' | 'everyone'
+
+export interface Privacy {
+  mentions: MentionPrivacy
+  lastSeen: LastSeenPrivacy
+  readReceipts: boolean
+  /** A personal account: these are theirs to choose (otherwise their organisation's). */
+  personal: boolean
+}
+
+/** Someone's online status, if they share it with you. */
+export interface Presence {
+  userId: string
+  status: 'online' | 'away' | 'offline'
+  /** When offline: when they were last on Keston Social. */
+  lastSeen?: string
+}
+
+/** Up to when someone's read a chat (if you can both see read receipts). */
+export interface Read {
+  userId: string
+  readAt: string
+}
+
 export interface Organisation {
   id: string
   name: string
@@ -94,6 +119,8 @@ export interface Chat {
   members: User[]
   unread: number
   last?: Message
+  /** Up to when the others have read it (those whose read receipts you can see). */
+  reads?: Read[]
 }
 
 export interface Channel {
@@ -248,8 +275,10 @@ export const api = {
   people: (query = '', opts: { mentionable?: boolean } = {}) => call<User[]>('GET', `/people${q({ q: query, mentionable: opts.mentionable ? 1 : undefined })}`),
   person: (id: string) => call<Person>('GET', `/people/${id}`),
   follow: (id: string, on: boolean) => call<Person['follows']>('PUT', `/people/${id}/follow`, { on }),
-  privacy: () => call<{ mentions: MentionPrivacy }>('GET', '/me/privacy'),
-  setPrivacy: (mentions: MentionPrivacy) => call<{ mentions: MentionPrivacy }>('PUT', '/me/privacy', { mentions }),
+  privacy: () => call<Privacy>('GET', '/me/privacy'),
+  setPrivacy: (change: Partial<Omit<Privacy, 'personal'>>) => call<Privacy>('PUT', '/me/privacy', change),
+  presence: (ids: string[]) => call<Presence[]>('GET', `/presence${q({ ids: ids.join(',') })}`),
+  setAway: (away: boolean) => call<void>('POST', '/me/presence', { away }),
   nicknames: () => call<{ userId: string; nickname: string }[]>('GET', '/nicknames'),
   setNickname: (id: string, nickname: string) => call<{ userId: string; nickname: string }>('PUT', `/nicknames/${id}`, { nickname }),
 

@@ -12,6 +12,7 @@ import { idUrl, loginHintFor, signOut, switchUser } from '../lib/auth'
 import { loadFavouriteGifs } from '../lib/gifs'
 import { loadNicknames } from '../lib/nicknames'
 import { onLive } from '../lib/live'
+import { startPresence } from '../lib/presence'
 import { chats, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
@@ -115,13 +116,15 @@ onMounted(async () => {
   loadFavouriteGifs().catch(() => undefined)
   // Your nicknames for people (from Keston ID), shown in place of their names.
   loadNicknames().catch(() => undefined)
+  // Online, away, last seen (yours, to others; and theirs).
+  startPresence()
   // Chats and servers change elsewhere: keep the lists current (a burst of
   // events is one refresh).
   stop = onLive((e) => {
     clearTimeout(refresh)
     refresh = setTimeout(() => {
       if (e.type === 'message' && e.chatId) void loadChats()
-      if (e.type === 'chat') void loadChats()
+      if (e.type === 'chat' || e.type === 'read') void loadChats()
       if (e.type === 'server') void loadServers()
     }, 300)
   })

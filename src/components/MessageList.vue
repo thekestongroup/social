@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Messages in a chat or a channel, oldest at the top. The list stays at the
 // bottom as messages arrive, unless you've scrolled up to read.
-import { Pencil, Trash2 } from '@lucide/vue'
+import { Check, CheckCheck, Pencil, Trash2 } from '@lucide/vue'
 import { Avatar, Button, ConfirmDialog, Input, Menu, RelativeTime, useNotifications } from '@thekestongroup/ui'
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { api, type Message } from '../lib/api'
+import { api, type Message, type Read, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
 import ReactionPicker from './ReactionPicker.vue'
@@ -22,6 +22,11 @@ const props = defineProps<{
   moderator?: boolean
   hasMore?: boolean
   loadingMore?: boolean
+  /** In a chat: up to when the others have read it (read receipts). */
+  reads?: Read[]
+  /** In a chat: who's in it (for "Seen by"). */
+  members?: User[]
+  group?: boolean
 }>()
 const emit = defineEmits<{ older: []; changed: [m: Message]; removed: [id: string] }>()
 const { notify } = useNotifications()
@@ -110,6 +115,36 @@ function actions(m: Message) {
   return items
 }
 
+// Read receipts, under your latest message: "Read" (one-to-one) or "Seen by
+// …" (groups), like iMessage and Teams. Only for people whose read receipts
+// you can see (you both have them on).
+const lastMine = computed(() => {
+  for (let i = props.messages.length - 1; i >= 0; i--) {
+    const m = props.messages[i]
+    if (!m.deleted && m.author?.id === me.value?.user.id) return i
+  }
+  return -1
+})
+const readers = computed(() => {
+  const m = props.messages[lastMine.value]
+  if (!m || !props.reads) return []
+  const at = Date.parse(m.createdAt)
+  return props.reads.filter((r) => Date.parse(r.readAt) >= at)
+})
+const receipt = computed(() => {
+  if (!props.reads?.length || lastMine.value < 0) return undefined
+  const n = readers.value.length
+  if (!props.group) return n ? { read: true, text: t('receipts.read') } : { read: false, text: t('receipts.sent') }
+  if (!n) return { read: false, text: t('receipts.sent') }
+  const all = n >= props.reads.length
+  if (n > 3) return { read: all, text: t('receipts.seenByMany', { n }) }
+  const names = readers.value.map((r) => {
+    const u = props.members?.find((x) => x.id === r.userId)
+    return u ? displayName(u).split(' ')[0] : ''
+  }).filter(Boolean)
+  return { read: all, text: t('receipts.seenBy', { names: names.join(', ') }, names.length) }
+})
+
 // A new day, or more than a few minutes since: show who and when again.
 function startsGroup(i: number) {
   const m = props.messages[i]
@@ -159,6 +194,11 @@ function startsGroup(i: number) {
             class="mt-1"
             @update:reactions="(r) => emit('changed', { ...m, reactions: r })"
           />
+          <p v-if="i === lastMine && receipt" class="flex items-center gap-1 text-xs text-ink/65">
+            <CheckCheck v-if="receipt.read" class="size-3.5 text-blue-fg" aria-hidden="true" />
+            <Check v-else class="size-3.5" aria-hidden="true" />
+            {{ receipt.text }}
+          </p>
         </template>
       </div>
       <ReactionPicker

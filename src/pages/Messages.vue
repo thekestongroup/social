@@ -8,6 +8,9 @@ import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
 import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
+import PresenceDot from '../components/PresenceDot.vue'
+import PresenceText from '../components/PresenceText.vue'
+import { watchPresence } from '../lib/presence'
 import { api, oldestFirst, type Attachment, type Chat, type Message, type User } from '../lib/api'
 import { onLive } from '../lib/live'
 import { useTyping } from '../lib/typing'
@@ -159,6 +162,8 @@ const chatActions = computed(() =>
     : [],
 )
 const others = (c: Chat) => c.members.filter((m) => m.id !== me.value?.user.id)
+// Online dots for everyone you chat with one-to-one.
+watch(chats, (list) => watchPresence(list.filter((c) => !c.isGroup).map((c) => others(c)[0]?.id)), { immediate: true })
 function preview(c: Chat) {
   const m = c.last
   if (!m) return t('chats.noMessages')
@@ -188,7 +193,7 @@ function preview(c: Chat) {
             :class="['flex items-center gap-3 rounded-lg p-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', c.id === id && 'bg-hover']"
           >
             <AvatarGroup v-if="c.isGroup" :users="others(c).slice(0, 2).map(avatarOf)" size="sm" />
-            <Avatar v-else :user="avatarOf(others(c)[0])" size="md" decorative />
+            <PresenceDot v-else :user-id="others(c)[0]?.id"><Avatar :user="avatarOf(others(c)[0])" size="md" decorative /></PresenceDot>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="flex items-baseline justify-between gap-2">
                 <span :class="['truncate text-sm', c.unread ? 'font-bold' : 'font-medium']">{{ chatName(c) }}</span>
@@ -207,13 +212,14 @@ function preview(c: Chat) {
       <template v-if="id && chat">
         <header class="flex items-center gap-3 border-b border-ink/10 p-3">
           <Button variant="ghost" size="sm" square class="md:hidden" :as="RouterLink" to="/messages" :aria-label="t('chats.back')"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
-          <Avatar v-if="!chat.isGroup" :user="avatarOf(others(chat)[0])" size="sm" decorative />
+          <PresenceDot v-if="!chat.isGroup" :user-id="others(chat)[0]?.id"><Avatar :user="avatarOf(others(chat)[0])" size="sm" decorative /></PresenceDot>
           <div class="flex min-w-0 flex-1 flex-col">
             <h2 class="truncate font-bold">
               <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="hover:underline">{{ chatName(chat) }}</RouterLink>
               <template v-else>{{ chatName(chat) }}</template>
             </h2>
             <p v-if="chat.isGroup" class="text-xs text-ink/65">{{ t('chats.people', chat.members.length) }}</p>
+            <PresenceText v-else :user-id="others(chat)[0]?.id" class="text-xs text-ink/65" />
           </div>
           <Menu v-if="chatActions.length" :items="chatActions" :label="t('chats.settings')" size="sm" />
         </header>
@@ -223,6 +229,9 @@ function preview(c: Chat) {
           :messages="messages"
           :has-more="hasMore"
           :loading-more="loadingMore"
+          :reads="chat.reads"
+          :members="chat.members"
+          :group="chat.isGroup"
           @older="older"
           @changed="upsert"
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
