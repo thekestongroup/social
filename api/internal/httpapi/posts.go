@@ -21,22 +21,26 @@ import (
 
 // ── Posts: the feed, videos and Shorts ──────────────────────────────────
 
-// linkPosts: links for the attachments, and who's mentioned.
-func (a *API) linkPosts(ctx context.Context, ps []store.Post) []store.Post {
-	var ids []string
+// linkPosts: links for the attachments, who's mentioned, and reactions (as
+// viewer sees them).
+func (a *API) linkPosts(ctx context.Context, viewer string, ps []store.Post) []store.Post {
+	var ids, postIDs []string
 	for i := range ps {
 		ps[i].Attachments = a.withLinks(ps[i].Attachments)
 		ids = append(ids, ps[i].MentionIDs...)
+		postIDs = append(postIDs, ps[i].ID)
 	}
 	people := a.people(ctx, ids)
+	reactions := a.reactions(ctx, store.OnPosts, postIDs, viewer)
 	for i := range ps {
 		ps[i].Mentions = pick(people, ps[i].MentionIDs)
+		ps[i].Reactions = nonNilReactions(reactions[ps[i].ID])
 	}
 	return ps
 }
 
-func (a *API) linkPost(ctx context.Context, p *store.Post) *store.Post {
-	return &a.linkPosts(ctx, []store.Post{*p})[0]
+func (a *API) linkPost(ctx context.Context, viewer string, p *store.Post) *store.Post {
+	return &a.linkPosts(ctx, viewer, []store.Post{*p})[0]
 }
 
 // GET /api/posts?kind=post|video|short&following=1&author=<id>&before=<time>
@@ -58,7 +62,7 @@ func (a *API) posts(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.linkPosts(r.Context(), list))
+	writeJSON(w, http.StatusOK, a.linkPosts(r.Context(), c.user.ID, list))
 }
 
 func (a *API) createPost(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -146,7 +150,7 @@ func (a *API) createPost(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, a.linkPost(r.Context(), p))
+	writeJSON(w, http.StatusCreated, a.linkPost(r.Context(), c.user.ID, p))
 }
 
 func (a *API) post(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -160,7 +164,7 @@ func (a *API) post(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"post": a.linkPost(r.Context(), p), "replies": a.linkPosts(r.Context(), replies)})
+	writeJSON(w, http.StatusOK, map[string]any{"post": a.linkPost(r.Context(), c.user.ID, p), "replies": a.linkPosts(r.Context(), c.user.ID, replies)})
 }
 
 func (a *API) deletePost(w http.ResponseWriter, r *http.Request, c *caller) {

@@ -84,22 +84,26 @@ func (a *API) withLinks(raw json.RawMessage) json.RawMessage {
 	return b
 }
 
-// linkMessages: links for the attachments, and who's mentioned.
-func (a *API) linkMessages(ctx context.Context, ms []store.Message) []store.Message {
-	var ids []string
+// linkMessages: links for the attachments, who's mentioned, and reactions
+// (as viewer sees them).
+func (a *API) linkMessages(ctx context.Context, viewer string, ms []store.Message) []store.Message {
+	var ids, messageIDs []string
 	for i := range ms {
 		ms[i].Attachments = a.withLinks(ms[i].Attachments)
 		ids = append(ids, ms[i].MentionIDs...)
+		messageIDs = append(messageIDs, ms[i].ID)
 	}
 	people := a.people(ctx, ids)
+	reactions := a.reactions(ctx, store.OnMessages, messageIDs, viewer)
 	for i := range ms {
 		ms[i].Mentions = pick(people, ms[i].MentionIDs)
+		ms[i].Reactions = nonNilReactions(reactions[ms[i].ID])
 	}
 	return ms
 }
 
-func (a *API) linkMessage(ctx context.Context, m *store.Message) *store.Message {
-	return &a.linkMessages(ctx, []store.Message{*m})[0]
+func (a *API) linkMessage(ctx context.Context, viewer string, m *store.Message) *store.Message {
+	return &a.linkMessages(ctx, viewer, []store.Message{*m})[0]
 }
 
 // people: these people, by ID (best effort: a mention is shown as plain text
@@ -380,7 +384,7 @@ func (a *API) chatMessages(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.linkMessages(r.Context(), ms))
+	writeJSON(w, http.StatusOK, a.linkMessages(r.Context(), c.user.ID, ms))
 }
 
 func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -400,7 +404,7 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	if ids, err := a.st.ChatMemberIDs(r.Context(), id); err == nil {
 		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ChatID: id, MessageID: m.ID})
 	}
-	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), m))
+	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }
 
 func (a *API) readChat(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -855,7 +859,7 @@ func (a *API) channelMessages(w http.ResponseWriter, r *http.Request, c *caller)
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.linkMessages(r.Context(), ms))
+	writeJSON(w, http.StatusOK, a.linkMessages(r.Context(), c.user.ID, ms))
 }
 
 func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -875,7 +879,7 @@ func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *call
 	if ids, err := a.st.ServerMemberIDs(r.Context(), s.ID); err == nil {
 		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ServerID: s.ID, ChannelID: ch.ID, MessageID: m.ID})
 	}
-	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), m))
+	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }
 
 // ── Typing ──────────────────────────────────────────────────────────────
@@ -961,7 +965,7 @@ func (a *API) message(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, a.linkMessage(r.Context(), m))
+	writeJSON(w, http.StatusOK, a.linkMessage(r.Context(), c.user.ID, m))
 }
 
 func (a *API) editMessage(w http.ResponseWriter, r *http.Request, c *caller) {

@@ -68,6 +68,8 @@ export interface Message {
   deleted?: boolean
   /** Who it @mentions. */
   mentions?: User[]
+  /** Emoji reactions, as the viewer sees them. */
+  reactions?: Reaction[]
 }
 
 export interface Chat {
@@ -125,6 +127,8 @@ export interface Post {
   replies: number
   /** Who it @mentions. */
   mentions?: User[]
+  /** Emoji reactions, as the viewer sees them. */
+  reactions?: Reaction[]
 }
 
 export interface Gif {
@@ -149,6 +153,13 @@ export interface LauncherApp {
   logoUrl?: string
   /** Signs in with Keston ID, so the launcher adds the login hint. */
   signsIn?: boolean
+}
+
+/** An emoji on a message or post: how many, and whether one's yours. */
+export interface Reaction {
+  emoji: string
+  count: number
+  mine: boolean
 }
 
 export class ApiError extends Error {
@@ -246,6 +257,10 @@ export const api = {
   updateServer: (id: string, body: { name: string; description: string; open: boolean; approval: boolean }) => call<Server>('PATCH', `/servers/${id}`, body),
   deleteServer: (id: string) => call<void>('DELETE', `/servers/${id}`),
   joinServer: (id: string) => call<Server>('POST', `/servers/${id}/join`),
+  reactToMessage: (id: string, emoji: string, on: boolean) =>
+    call<Reaction[]>(on ? 'PUT' : 'DELETE', `/messages/${id}/reactions/${encodeURIComponent(emoji)}`),
+  reactToPost: (id: string, emoji: string, on: boolean) =>
+    call<Reaction[]>(on ? 'PUT' : 'DELETE', `/posts/${id}/reactions/${encodeURIComponent(emoji)}`),
   leaveServer: (id: string) => call<void>('POST', `/servers/${id}/leave`),
   withdrawJoinRequest: (id: string) => call<Server>('DELETE', `/servers/${id}/join`),
   joinRequests: (id: string) => call<User[]>('GET', `/servers/${id}/requests`),

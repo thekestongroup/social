@@ -17,6 +17,8 @@ import (
 var (
 	ErrNotFound  = errors.New("not found")
 	ErrForbidden = errors.New("not allowed")
+	// Too many of something (e.g. kinds of reaction on one message).
+	ErrTooMany = errors.New("too many")
 )
 
 type Store struct{ DB *pgxpool.Pool }
