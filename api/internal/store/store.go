@@ -68,8 +68,11 @@ type User struct {
 	OrganisationID string `json:"organisationId"`
 	Name           string `json:"name"`
 	// Their username in every Keston app (@handle), if Keston ID has said.
-	Handle  string `json:"handle,omitempty"`
-	Email   string `json:"email,omitempty"`
+	Handle string `json:"handle,omitempty"`
+	// Not sent as it is: people are shown by username. ShownEmail is, for
+	// colleagues allowed to see it (ShowEmailTo).
+	Email      string `json:"-"`
+	ShownEmail string `json:"email,omitempty"`
 	Picture string `json:"picture,omitempty"`
 	// Filled in for lists of people: their organisation's name, and
 	// whether it's a personal account.
@@ -179,16 +182,19 @@ func (s *Store) User(ctx context.Context, id string) (*User, error) {
 		WHERE u.id = $1`, id))
 }
 
-// Reachable: the people me can find and chat with, matching q (name or
-// email): everyone in their organisation, and, where both sides allow it,
-// people elsewhere (found by their exact email address, or a name match
-// among personal accounts).
+// Reachable: the people me can find and chat with, matching q (name,
+// username, or an exact email address: someone who already knows it): in
+// their organisation (everyone with no q, but not for personal accounts,
+// which all share one), and, where both sides allow it, people elsewhere
+// (by exact email address, or by name or username among personal accounts).
+// Never by part of an address, so addresses can't be guessed letter by letter.
 func (s *Store) SearchPeople(ctx context.Context, me *User, q string, limit int) ([]User, error) {
 	return scanUsers(s.DB.Query(ctx, `SELECT `+userColumns+` FROM users u JOIN organisations o ON o.id = u.organisation_id
 		WHERE u.id <> $1 AND (
-			-- Their own organisation: by name or email, or everyone.
-			(u.organisation_id = $2 AND ($4 = '' OR lower(u.name) LIKE '%' || lower($4) || '%'
-				OR lower(u.email) LIKE lower($4) || '%' OR u.handle LIKE lower(ltrim($4, '@')) || '%'))
+			-- Their own organisation: by name, username or exact email, or
+			-- everyone (not between personal accounts).
+			(u.organisation_id = $2 AND (($4 = '' AND NOT $5) OR ($4 <> '' AND (lower(u.name) LIKE '%' || lower($4) || '%'
+				OR lower(u.email) = lower($4) OR u.handle LIKE lower(ltrim($4, '@')) || '%'))))
 			-- Elsewhere, if both of them may: by exact email address, or
 			-- (between personal accounts) by name.
 			OR ($3 AND $4 <> '' AND u.organisation_id <> $2 AND (o.personal OR u.outside) AND (lower(u.email) = lower($4)
@@ -196,6 +202,17 @@ func (s *Store) SearchPeople(ctx context.Context, me *User, q string, limit int)
 		)
 		ORDER BY u.organisation_id = $2 DESC, u.name LIMIT $6`,
 		me.ID, me.OrganisationID, me.Abilities.Outside, q, me.Personal, limit))
+}
+
+// ShowEmailTo: u's address is shown to viewer (whose organisation is org,
+// personal or not) if they're colleagues in a real organisation and its
+// settings let viewer see colleagues' addresses. Personal accounts share one
+// organisation, so never between them.
+func (u *User) ShowEmailTo(viewer *User, personal bool) {
+	u.ShownEmail = ""
+	if !personal && viewer.ID != u.ID && u.OrganisationID == viewer.OrganisationID && viewer.Abilities.Emails {
+		u.ShownEmail = u.Email
+	}
 }
 
 // CanContact: a and b may chat (same organisation, or both of them may

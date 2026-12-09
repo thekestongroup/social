@@ -298,7 +298,7 @@ const serverMenu = computed(() => {
             @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
           />
           <div class="border-t border-ink/10 p-3">
-            <Composer :key="current?.id" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
+            <Composer :key="current?.id" :draft-key="current ? `channel:${current.id}` : undefined" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
               <template #above><p class="h-4 truncate text-xs text-ink/65" aria-live="polite">{{ typing.label.value }}</p></template>
             </Composer>
           </div>

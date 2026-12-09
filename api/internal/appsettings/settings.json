@@ -40,6 +40,15 @@
       "allowLabel": { "en-GB": "Allowed" },
       "denyLabel": { "en-GB": "Not allowed" },
       "default": false
+    },
+    {
+      "key": "people.emails",
+      "title": { "en-GB": "Colleagues’ email addresses" },
+      "description": { "en-GB": "See the email addresses of people in the organisation, on their profiles and when finding people. People outside it never see them." },
+      "question": { "en-GB": "Who can see colleagues’ email addresses" },
+      "allowLabel": { "en-GB": "Can see" },
+      "denyLabel": { "en-GB": "Can’t see" },
+      "default": true
     }
   ],
   "choices": []

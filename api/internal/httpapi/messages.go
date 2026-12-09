@@ -114,7 +114,6 @@ func (a *API) people(ctx context.Context, ids []string) map[string]store.User {
 		slog.WarnContext(ctx, "mentions", "error", err)
 	}
 	for _, u := range list {
-		u.Email = "" // not needed to show a mention
 		out[u.ID] = u
 	}
 	return out
@@ -591,7 +590,6 @@ func (a *API) serverMembers(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	out := make([]member, len(users))
 	for i := range users {
-		users[i].Email = ""
 		out[i] = member{users[i], roles[i]}
 	}
 	writeJSON(w, http.StatusOK, out)
