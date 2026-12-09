@@ -1,13 +1,26 @@
 // The app on this device (see pwa/sw.js): every file of it kept, so it opens
 // straight away however slow the connection. When a new version has
-// downloaded, offer to switch to it.
+// downloaded, switch to it straight away if that's harmless (the app's only
+// just opened, or isn't on screen), otherwise offer to.
+//
+// Switching matters beyond the app's look: notifications are shown by the
+// service worker that's running, so a new one left waiting (an iPhone app
+// can stay open in the background for days) means fixes to them never arrive.
 import { useNotifications } from '@thekestongroup/ui'
 
 export function startPWA(t: (key: string) => string) {
   if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return
   const { notify } = useNotifications()
+  const opened = Date.now()
   let offered = false
+  let pending: ServiceWorker | undefined
   const offer = (waiting: ServiceWorker) => {
+    pending = waiting
+    // Just opened (nothing to lose yet) or not on screen: switch now.
+    if (Date.now() - opened < 15_000 || document.visibilityState === 'hidden') {
+      waiting.postMessage('update')
+      return
+    }
     if (offered) return
     offered = true
     // Stays until it's used or closed (it has an action).
@@ -38,6 +51,8 @@ export function startPWA(t: (key: string) => string) {
     setInterval(() => void reg.update(), 60 * 60 * 1000)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void reg.update()
+      // Put away with a new version waiting: switch while nobody's looking.
+      else if (pending && pending.state === 'installed') pending.postMessage('update')
     })
   })
 }
