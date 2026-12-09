@@ -19,13 +19,14 @@ const channel = "keston_social"
 // what changed itself, so events stay small.
 type Event struct {
 	To   []string `json:"to"`
-	Type string   `json:"type"` // message, chat, server, typing
+	Type string   `json:"type"` // message, chat, server, typing, presence, read
 	// Where: the chat, or the server and channel.
 	ChatID    string `json:"chatId,omitempty"`
 	ServerID  string `json:"serverId,omitempty"`
 	ChannelID string `json:"channelId,omitempty"`
 	MessageID string `json:"messageId,omitempty"`
 	// Typing: who (it's not stored anywhere, so the name comes with it).
+	// Presence: whose online status changed. Read: who read the chat.
 	UserID   string `json:"userId,omitempty"`
 	UserName string `json:"userName,omitempty"`
 }
@@ -71,6 +72,13 @@ func (h *Hub) Subscribe(userID string) (<-chan Event, func()) {
 		}
 		h.mu.Unlock()
 	}
+}
+
+// Connected: userID has the app open on this replica.
+func (h *Hub) Connected(userID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs[userID]) > 0
 }
 
 func (h *Hub) deliver(e Event) {

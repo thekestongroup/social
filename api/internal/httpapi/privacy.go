@@ -11,38 +11,63 @@ import (
 
 // ── Privacy (personal accounts) ─────────────────────────────────────────
 
-// GET /api/me/privacy: {mentions: no_one|friends|friends_of_friends|everyone}.
+// GET /api/me/privacy: {mentions: no_one|friends|friends_of_friends|everyone,
+// lastSeen: no_one|friends|everyone, readReceipts, personal}. In an
+// organisation, lastSeen and readReceipts are what its settings say.
 func (a *API) privacy(w http.ResponseWriter, r *http.Request, c *caller) {
 	v, err := a.st.Mentions(r.Context(), c.user.ID)
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"mentions": v})
+	writeJSON(w, http.StatusOK, map[string]any{"mentions": v, "lastSeen": c.user.SharesPresence(),
+		"readReceipts": c.user.SendsReceipts(), "personal": c.org.Personal})
 }
 
-// PUT /api/me/privacy {mentions}. Personal accounts only: in an
-// organisation, it decides.
+// PUT /api/me/privacy {mentions?, lastSeen?, readReceipts?}: what's given
+// changes. Personal accounts only: in an organisation, it decides.
 func (a *API) setPrivacy(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !c.org.Personal {
 		forbidden(w, "personalOnly", "Your organisation decides this.")
 		return
 	}
 	var in struct {
-		Mentions string `json:"mentions"`
+		Mentions     *string `json:"mentions"`
+		LastSeen     *string `json:"lastSeen"`
+		ReadReceipts *bool   `json:"readReceipts"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if !store.ValidMentions(in.Mentions) {
+	if in.Mentions != nil && !store.ValidMentions(*in.Mentions) {
 		invalid(w, "badRequest", "mentions is no_one, friends, friends_of_friends or everyone.")
 		return
 	}
-	if err := a.st.SetMentions(r.Context(), c.user.ID, in.Mentions); err != nil {
-		serverError(w, r, err)
+	if in.LastSeen != nil && !store.ValidLastSeen(*in.LastSeen) {
+		invalid(w, "badRequest", "lastSeen is no_one, friends or everyone.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"mentions": in.Mentions})
+	if in.Mentions != nil {
+		if err := a.st.SetMentions(r.Context(), c.user.ID, *in.Mentions); err != nil {
+			serverError(w, r, err)
+			return
+		}
+	}
+	if in.LastSeen != nil {
+		if err := a.st.SetLastSeen(r.Context(), c.user.ID, *in.LastSeen); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		c.user.LastSeen = *in.LastSeen
+	}
+	if in.ReadReceipts != nil {
+		if err := a.st.SetReadReceipts(r.Context(), c.user.ID, *in.ReadReceipts); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		c.user.ReadReceipts = *in.ReadReceipts
+	}
+	a.privacy(w, r, c)
 }
 
 // ── Nicknames ───────────────────────────────────────────────────────────

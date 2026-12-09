@@ -82,15 +82,20 @@ type User struct {
 	// What they can do (their organisation's settings; personal accounts
 	// can always message people outside and post publicly).
 	Abilities appsettings.Abilities `json:"-"`
+	// A personal account's privacy choices (Settings → Privacy).
+	LastSeen     string `json:"-"`
+	ReadReceipts bool   `json:"-"`
 }
 
 const userColumns = `u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.email, u.picture, o.name, o.personal,
-	u.can_edit, u.edit_window, o.personal OR u.outside, o.personal OR u.public`
+	u.can_edit, u.edit_window, o.personal OR u.outside, o.personal OR u.public, u.emails, u.org_presence, u.org_receipts,
+	u.last_seen, u.read_receipts`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
-		&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public)
+		&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &u.Abilities.Emails,
+		&u.Abilities.Presence, &u.Abilities.Receipts, &u.LastSeen, &u.ReadReceipts)
 	return &u, notFound(err)
 }
 
@@ -224,8 +229,9 @@ func CanContact(a *User, b *User) bool {
 
 // SaveAbilities keeps what someone can do (from Keston ID) up to date.
 func (s *Store) SaveAbilities(ctx context.Context, userID string, a appsettings.Abilities) error {
-	_, err := s.DB.Exec(ctx, `UPDATE users SET can_edit = $2, edit_window = $3, outside = $4, public = $5 WHERE id = $1`,
-		userID, a.Edit, a.EditWindow, a.Outside, a.Public)
+	_, err := s.DB.Exec(ctx, `UPDATE users SET can_edit = $2, edit_window = $3, outside = $4, public = $5, emails = $6,
+		org_presence = $7, org_receipts = $8 WHERE id = $1`,
+		userID, a.Edit, a.EditWindow, a.Outside, a.Public, a.Emails, a.Presence, a.Receipts)
 	return err
 }
 

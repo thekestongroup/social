@@ -616,6 +616,10 @@ func (a *API) events(w http.ResponseWriter, r *http.Request, c *caller) {
 	h.Set("X-Accel-Buffering", "no")
 	events, cancel := a.hub.Subscribe(c.user.ID)
 	defer cancel()
+	// Online while it's open (a heartbeat with each ping); offline a little
+	// after it closes, unless it's opened again (a new token reconnects).
+	a.active(r.Context(), c)
+	defer a.inactiveSoon(c)
 
 	// Tokens last 15 minutes: the app reconnects with a fresh one. Ending the
 	// stream when the token does makes sure it does.
@@ -636,6 +640,7 @@ func (a *API) events(w http.ResponseWriter, r *http.Request, c *caller) {
 		case <-ping.C:
 			fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
+			a.active(r.Context(), c)
 		case e := <-events:
 			e.To = nil
 			b, _ := json.Marshal(e)

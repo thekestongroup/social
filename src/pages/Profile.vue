@@ -6,6 +6,9 @@ import { AsyncState, Avatar, Button, Card, Input, Slideover, Tabs, useNotificati
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PostFeed from '../components/PostFeed.vue'
+import PresenceDot from '../components/PresenceDot.vue'
+import PresenceText from '../components/PresenceText.vue'
+import { watchPresence } from '../lib/presence'
 import { api, type Person, type PostKind } from '../lib/api'
 import { avatarOf, count, loadChats, me } from '../lib/session'
 import { displayName, nicknames, setNickname } from '../lib/nicknames'
@@ -26,6 +29,7 @@ async function load() {
   error.value = null
   try {
     person.value = await api.person(props.id)
+    if (!isMe.value) watchPresence([props.id])
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -77,7 +81,7 @@ async function message() {
       <template v-if="person">
         <Card padding="md">
           <div class="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
-            <Avatar :user="avatarOf(person.user)" size="xl" decorative />
+            <PresenceDot :user-id="isMe ? undefined : person.user.id"><Avatar :user="avatarOf(person.user)" size="xl" decorative /></PresenceDot>
             <div class="flex min-w-0 flex-1 flex-col gap-1">
               <h1 tabindex="-1" class="text-2xl font-bold outline-none">{{ displayName(person.user) }}</h1>
               <p v-if="person.user.handle || nickname" class="text-sm text-ink/65">
@@ -89,6 +93,7 @@ async function message() {
                 {{ person.user.personal ? t('people.personal') : person.user.organisation }}
                 <template v-if="person.user.email"> · {{ person.user.email }}</template>
               </p>
+              <PresenceText v-if="!isMe" :user-id="person.user.id" class="text-sm text-ink/65" />
               <p class="text-sm">
                 <i18n-t keypath="profile.followers" :plural="person.follows.followers" scope="global">
                   <template #n><span class="font-bold">{{ count(person.follows.followers) }}</span></template>

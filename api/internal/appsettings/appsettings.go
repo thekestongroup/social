@@ -27,6 +27,8 @@ const (
 	Outside      = "contact.outside"
 	PublicPosts  = "posts.public"
 	Emails       = "people.emails"
+	Presence     = "people.presence"
+	Receipts     = "messages.readReceipts"
 )
 
 // Abilities: what one person can do, from their organisation's settings.
@@ -39,6 +41,10 @@ type Abilities struct {
 	Public     bool
 	// See colleagues' email addresses.
 	Emails bool
+	// Share when they're online and last seen (and so see others').
+	Presence bool
+	// Send read receipts in chats (and so see others').
+	Receipts bool
 }
 
 // Defaults: what settings.json says, for anything an organisation hasn't set.
@@ -72,6 +78,10 @@ func Defaults() Abilities {
 			a.Public = p.Default
 		case Emails:
 			a.Emails = p.Default
+		case Presence:
+			a.Presence = p.Default
+		case Receipts:
+			a.Receipts = p.Default
 		}
 	}
 	return a
@@ -101,6 +111,12 @@ func (r Resolved) Apply() Abilities {
 	}
 	if v, ok := r.Policies[Emails]; ok {
 		a.Emails = v
+	}
+	if v, ok := r.Policies[Presence]; ok {
+		a.Presence = v
+	}
+	if v, ok := r.Policies[Receipts]; ok {
+		a.Receipts = v
 	}
 	return a
 }

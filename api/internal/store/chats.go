@@ -17,6 +17,9 @@ type Chat struct {
 	ActiveAt time.Time `json:"activeAt"`
 	Members  []User    `json:"members"`
 	Unread   int       `json:"unread"`
+	// Up to when the other members have read it (those whose read receipts
+	// the viewer may see). Filled in by the API.
+	Reads []Read `json:"reads"`
 	// The newest message, for the list.
 	Last *Message `json:"last,omitempty"`
 }

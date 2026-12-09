@@ -73,6 +73,8 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/me", a.me)
 	h("GET /api/me/privacy", a.privacy)
 	h("PUT /api/me/privacy", a.setPrivacy)
+	h("POST /api/me/presence", a.setPresence)
+	h("GET /api/presence", a.presence)
 	h("GET /api/nicknames", a.nicknames)
 	h("PUT /api/nicknames/{id}", a.setNickname)
 	h("GET /api/launcher", a.launcher)

@@ -379,7 +379,7 @@
     "privacy": "Privacy",
     "saved": "Saved",
     "couldntSave": "Couldn't save that",
-    "organisationDecides": "{organisation} decides who can mention you.",
+    "organisationDecides": "{organisation} decides these.",
     "mentions": {
       "label": "Who can mention you",
       "helper": "Mentioning you ({'@'} and your username) links to your profile. Friends are people who follow each other.",
@@ -407,7 +407,26 @@
       "alwaysDescription": "Load them straight away",
       "tap": "Tap to load",
       "tapDescription": "Only load one when you tap it"
-    }
+    },
+    "lastSeen": {
+      "label": "Online status and last seen",
+      "helper": "Who sees when you’re online or away, and when you were last on Keston Social. If you don’t share yours, you can’t see anyone else’s.",
+      "everyone": "Everyone",
+      "everyoneDescription": "Anyone you can message.",
+      "friends": "Friends",
+      "friendsDescription": "Only people you follow who follow you back.",
+      "no_one": "No one",
+      "no_oneDescription": "No one sees it."
+    },
+    "readReceipts": {
+      "label": "Read receipts",
+      "helper": "Let people see when you’ve read their messages in chats. If you turn them off, you can’t see when others have read yours."
+    },
+    "organisationLastSeen": "Online status and last seen",
+    "shared": "Shared",
+    "notShared": "Not shared",
+    "on": "On",
+    "off": "Off"
   },
   "reactions": {
     "add": "Add a reaction",
@@ -442,5 +461,17 @@
       "done": "Tap Install",
       "doneDescription": "Keston Social is now on your home screen. Open it from there."
     }
+  },
+  "presence": {
+    "online": "Online",
+    "away": "Away",
+    "lastSeen": "Last seen {time}"
+  },
+  "receipts": {
+    "sent": "Sent",
+    "read": "Read",
+    "seen": "Seen",
+    "seenBy": "Seen by {names} | Seen by {names} | Seen by {names}",
+    "seenByMany": "Seen by {n} people"
   }
 }
