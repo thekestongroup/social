@@ -1,0 +1,218 @@
+<script lang="ts">
+import { ref as moduleRef } from 'vue'
+// One speed for every voice message, like most chat apps.
+const speed = moduleRef(1)
+</script>
+
+<script setup lang="ts">
+// A voice message, played with Keston UI's AudioPlayer. In a chat or channel
+// it remembers which parts you've heard (saved, so they show next time), and
+// shows the others how far you've got as you listen, like read receipts:
+// only when both of you have read receipts on (the server decides).
+//
+// On your own voice message you see the listener's heard parts, and while
+// they're playing, where they are now, moving live. On someone else's you see
+// your own heard parts, plus where anyone else listening right now is.
+import { AudioPlayer } from '@thekestongroup/ui'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { api, type Attachment, type Message } from '../lib/api'
+import { onLive } from '../lib/live'
+import { displayName, nicknames } from '../lib/nicknames'
+import { me } from '../lib/session'
+
+type Span = [number, number]
+
+const props = defineProps<{
+  voice: Attachment
+  /** The message it's on (left out for posts: nothing's saved or shared there). */
+  message?: Message
+  /** In a group chat or a channel: say who's listening. */
+  group?: boolean
+  preload: 'none' | 'metadata'
+}>()
+
+const { t } = useI18n()
+
+const rate = speed
+
+const mine = computed(() => !!props.message?.author && props.message.author.id === me.value?.user.id)
+const tracked = computed(() => !!props.message && !!props.voice.mediaId)
+const label = computed(() =>
+  props.message?.author ? t('attachments.voiceFrom', { name: displayName(props.message.author) }) : t('attachments.voice')
+)
+
+// ── Yours: the parts you've heard ───────────────────────────────────────
+const heard = ref<Span[]>([])
+const playing = ref(false)
+let position = 0
+let sentAt = 0
+
+function saved(userId?: string) {
+  return props.message?.listens?.find((l) => l.mediaId === props.voice.mediaId && l.userId === userId)
+}
+watch(
+  () => saved(me.value?.user.id)?.ranges,
+  (r) => {
+    // While playing, the player's own record is newer.
+    if (r && !playing.value) heard.value = r
+  },
+  { immediate: true }
+)
+
+// Tell the server: about once a second while playing, and straight away on
+// play, pause and the end. Not for your own voice messages.
+function send(force = false) {
+  if (!tracked.value || mine.value || !props.message || !props.voice.mediaId) return
+  const now = Date.now()
+  if (!force && now - sentAt < 1000) return
+  sentAt = now
+  // What's heard since the player last updated `heard` is filled in by the
+  // others' player from your position, so this is enough.
+  api
+    .listen(props.message.id, props.voice.mediaId, { ranges: heard.value, position, playing: playing.value, rate: rate.value })
+    .catch(() => {
+      // Best effort: the next one carries everything heard so far.
+    })
+}
+
+function onPlay() {
+  playing.value = true
+  send(true)
+}
+function onPause() {
+  playing.value = false
+  // After the player's added what was just heard to `heard`.
+  setTimeout(() => send(true))
+}
+function onTime(seconds: number) {
+  position = seconds
+  if (playing.value) send()
+}
+function onHeard(r: Span[]) {
+  heard.value = r
+}
+
+// ── Theirs: others listening ────────────────────────────────────────────
+interface Listener {
+  userId: string
+  name: string
+  ranges: Span[]
+  position: number
+  playing: boolean
+  rate: number
+  /** Listening now (or just stopped): their position shows. */
+  live: boolean
+  at: number
+  timer?: ReturnType<typeof setTimeout>
+}
+const others = reactive(new Map<string, Listener>())
+
+watch(
+  () => props.message?.listens,
+  (list) => {
+    for (const l of list ?? []) {
+      if (l.mediaId !== props.voice.mediaId || l.userId === me.value?.user.id) continue
+      const had = others.get(l.userId)
+      if (had?.live) continue
+      others.set(l.userId, {
+        userId: l.userId,
+        name: had?.name ?? '',
+        ranges: l.ranges,
+        position: l.position,
+        playing: false,
+        rate: 1,
+        live: false,
+        at: Date.parse(l.updatedAt) || 0
+      })
+    }
+  },
+  { immediate: true }
+)
+
+const stop = onLive((e) => {
+  if (e.type !== 'listen' || !props.message || e.messageId !== props.message.id || e.mediaId !== props.voice.mediaId || !e.userId) return
+  if (e.userId === me.value?.user.id) {
+    // You, on another device.
+    if (!playing.value && e.ranges) heard.value = e.ranges
+    return
+  }
+  const had = others.get(e.userId)
+  clearTimeout(had?.timer)
+  const l: Listener = {
+    userId: e.userId,
+    name: e.userName ?? had?.name ?? '',
+    ranges: e.ranges ?? had?.ranges ?? [],
+    position: e.position ?? 0,
+    playing: !!e.playing,
+    rate: e.rate ?? 1,
+    live: true,
+    at: Date.now()
+  }
+  // Their position goes a few seconds after they pause, or if they go quiet.
+  l.timer = setTimeout(
+    () => {
+      const now = others.get(l.userId)
+      if (now) others.set(l.userId, { ...now, live: false, playing: false })
+    },
+    l.playing ? 4000 : 3000
+  )
+  others.set(e.userId, l)
+})
+onBeforeUnmount(() => {
+  stop()
+  for (const l of others.values()) clearTimeout(l.timer)
+})
+
+// Whose progress shows: on yours, the latest listener (in a one-to-one chat,
+// the other person); on someone else's, whoever's listening now.
+const latest = computed(() => {
+  let best: Listener | undefined
+  for (const l of others.values()) {
+    if (!mine.value && !l.live) continue
+    if (!best || (l.live && !best.live) || (l.live === best.live && l.at > best.at)) best = l
+  }
+  return best
+})
+const friend = computed(() => (latest.value?.live ? latest.value : undefined))
+const listening = computed(() =>
+  props.group && friend.value?.playing ? t('attachments.listening', { name: nicknames.value[friend.value.userId] || friend.value.name || t('people.someone') }) : ''
+)
+</script>
+
+<template>
+  <div class="flex w-full max-w-sm flex-col gap-1">
+    <!-- Your own: their progress. -->
+    <AudioPlayer
+      v-if="mine"
+      v-model:rate="rate"
+      :src="voice.url!"
+      :label="label"
+      :duration="voice.duration"
+      :preload="preload"
+      :listened="latest?.ranges ?? []"
+      :marker="friend?.position"
+      :marker-playing="friend?.playing"
+      :marker-rate="friend?.rate"
+    />
+    <!-- Someone else's: yours, and anyone listening now. -->
+    <AudioPlayer
+      v-else
+      v-model:rate="rate"
+      :src="voice.url!"
+      :label="label"
+      :duration="voice.duration"
+      :preload="preload"
+      :listened="heard"
+      :marker="friend?.position"
+      :marker-playing="friend?.playing"
+      :marker-rate="friend?.rate"
+      @update:listened="onHeard"
+      @play="onPlay"
+      @pause="onPause"
+      @ended="onPause"
+      @timeupdate="onTime"
+    />
+    <p v-if="listening" class="text-xs text-ink/65" aria-live="polite">{{ listening }}</p>
+  </div>
+</template>

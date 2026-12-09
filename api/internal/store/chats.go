@@ -191,6 +191,8 @@ type Message struct {
 	Mentions   []User   `json:"mentions"`
 	// Filled in by the API, for whoever's looking.
 	Reactions []Reaction `json:"reactions"`
+	// Voice messages: how much of them people have heard (as viewer may see).
+	Listens []Listen `json:"listens,omitempty"`
 }
 
 const messageColumns = `m.id, m.chat_id, m.channel_id, m.body, m.attachments, m.created_at, m.edited_at, m.deleted_at IS NOT NULL, m.mentions::text[],

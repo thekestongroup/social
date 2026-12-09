@@ -154,9 +154,11 @@ func (a *API) linkMessages(ctx context.Context, viewer string, ms []store.Messag
 	a.withLinks(ctx, lists...)
 	people := a.people(ctx, ids)
 	reactions := a.reactions(ctx, store.OnMessages, messageIDs, viewer)
+	listens := a.listens(ctx, messageIDs, viewer)
 	for i := range ms {
 		ms[i].Mentions = pick(people, ms[i].MentionIDs)
 		ms[i].Reactions = nonNilReactions(reactions[ms[i].ID])
+		ms[i].Listens = listens[ms[i].ID]
 	}
 	return ms
 }
