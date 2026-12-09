@@ -88,10 +88,10 @@ func csp(idURL string) string {
 	if u, err := url.Parse(idURL); err == nil && u.Scheme != "" && u.Host != "" {
 		id = u.Scheme + "://" + u.Host
 	}
-	// GIFs come from Giphy (the app searches it directly); pictures, voice
-	// messages and videos from /media.
-	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: " + id +
-		" https://*.giphy.com; media-src 'self' blob:; " +
+	// Images from any https address: GIFs (Giphy), and the app launcher's
+	// logos (an organisation's own apps can have theirs anywhere), as Keston
+	// ID's pages allow. Pictures, voice messages and videos come from /media.
+	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; " +
 		"font-src 'self' data:; connect-src 'self' " + id + " https://api.giphy.com; manifest-src 'self'; worker-src 'self'; form-action 'self'; " +
 		"base-uri 'none'; object-src 'none'; frame-ancestors 'none'; report-uri /csp-report"
 }
