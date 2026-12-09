@@ -1,0 +1,58 @@
+<script setup lang="ts">
+// Emoji reactions under a message or a reply: each one used, with how many,
+// pressed if it's yours (tap to add or take back), and a button to add one.
+import { Button, useNotifications } from '@thekestongroup/ui'
+import { useI18n } from 'vue-i18n'
+import type { Reaction } from '../lib/api'
+import ReactionPicker from './ReactionPicker.vue'
+
+const props = defineProps<{
+  reactions: Reaction[]
+  /** Adds (on) or takes back an emoji; answers with the reactions now. */
+  react: (emoji: string, on: boolean) => Promise<Reaction[]>
+  /** No add button (it's elsewhere, as in chats). */
+  noAdd?: boolean
+}>()
+const emit = defineEmits<{ 'update:reactions': [Reaction[]] }>()
+const { t } = useI18n()
+const { notify } = useNotifications()
+
+defineExpose({ toggle })
+
+async function toggle(emoji: string) {
+  const had = props.reactions.find((r) => r.emoji === emoji)
+  const on = !had?.mine
+  // Straight away, then what the server says.
+  const before = props.reactions
+  const next = had
+    ? props.reactions
+        .map((r) => (r.emoji === emoji ? { ...r, mine: on, count: r.count + (on ? 1 : -1) } : r))
+        .filter((r) => r.count > 0)
+    : [...props.reactions, { emoji, count: 1, mine: true }]
+  emit('update:reactions', next)
+  try {
+    emit('update:reactions', await props.react(emoji, on))
+  } catch (e) {
+    emit('update:reactions', before)
+    notify({ type: 'error', title: t('reactions.couldntReact'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+</script>
+
+<template>
+  <div class="flex flex-wrap items-center gap-1">
+    <Button
+      v-for="r in reactions"
+      :key="r.emoji"
+      size="sm"
+      :variant="r.mine ? 'basic' : 'ghost'"
+      :aria-pressed="r.mine"
+      :aria-label="t('reactions.label', { emoji: r.emoji, n: r.count }, r.count)"
+      :class="r.mine ? 'border-accent text-accent-fg' : 'border-ink/10'"
+      @click="toggle(r.emoji)"
+    >
+      <span aria-hidden="true">{{ r.emoji }} {{ r.count }}</span>
+    </Button>
+    <ReactionPicker v-if="!noAdd" @pick="toggle" />
+  </div>
+</template>

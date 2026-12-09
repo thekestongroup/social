@@ -163,6 +163,8 @@ type Message struct {
 	// Who it mentions (IDs, then filled in by the API).
 	MentionIDs []string `json:"-"`
 	Mentions   []User   `json:"mentions"`
+	// Filled in by the API, for whoever's looking.
+	Reactions []Reaction `json:"reactions"`
 }
 
 const messageColumns = `m.id, m.chat_id, m.channel_id, m.body, m.attachments, m.created_at, m.edited_at, m.deleted_at IS NOT NULL, m.mentions::text[],
