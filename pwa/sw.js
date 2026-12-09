@@ -114,14 +114,28 @@ async function show(n) {
   if (typeof n.badge === 'number' && self.navigator.setAppBadge) {
     await (n.badge ? self.navigator.setAppBadge(n.badge) : self.navigator.clearAppBadge()).catch(() => undefined)
   }
+  // Each message its own notification (a tag of its own), so every one pops
+  // up: iPhones don't support renotify, so one that replaced the chat's last
+  // notification arrived silently. They're grouped under the app anyway, and
+  // opening the chat clears its ones ('read', below). data.group: the chat.
   await self.registration.showNotification(title, {
     body,
-    tag: n.tag,
-    renotify: true,
-    icon: '/icons/icon-192.png',
-    data: { url: n.url },
+    tag: `${n.tag}:${Date.now()}`,
+    // The sender's picture where the device shows one (not iPhones).
+    icon: n.icon || '/icons/icon-192.png',
+    data: { url: n.url, group: n.tag },
   })
 }
+
+// The app opened a chat (or channel): its notifications have been seen.
+self.addEventListener('message', (event) => {
+  if (!event.data || event.data.type !== 'read' || !event.data.group) return
+  event.waitUntil(
+    self.registration.getNotifications().then((list) => {
+      for (const n of list) if (n.data && n.data.group === event.data.group) n.close()
+    }),
+  )
+})
 
 self.addEventListener('push', (event) => {
   let n

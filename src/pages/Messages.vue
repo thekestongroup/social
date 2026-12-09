@@ -49,6 +49,8 @@ async function open(id?: string) {
 watch(() => props.id, open, { immediate: true })
 
 async function markRead(id: string) {
+  // Its notifications on this device have been seen (the service worker clears them).
+  navigator.serviceWorker?.controller?.postMessage({ type: 'read', group: `chat-${id}` })
   await api.readChat(id)
   const c = chats.value.find((x) => x.id === id)
   if (c) c.unread = 0

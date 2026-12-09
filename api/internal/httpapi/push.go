@@ -105,7 +105,8 @@ func (a *API) notifyChat(ctx context.Context, c *caller, chatID string, m *store
 	}
 	text, att := preview(m)
 	n := push.Notification{Kind: "message", From: c.user.Name, Text: text, Attachment: att,
-		Title: c.user.Name, Body: englishText(text, att), URL: "/messages/" + chatID, Tag: "chat-" + chatID}
+		Title: c.user.Name, Body: englishText(text, att), URL: "/messages/" + chatID, Tag: "chat-" + chatID,
+		Icon: c.user.Picture}
 	if ch.IsGroup {
 		n.Where = ch.Name
 		if n.Where != "" {
@@ -126,7 +127,7 @@ func (a *API) notifyMentions(c *caller, ids []string, where, text, url, tag stri
 		title += " in " + where
 	}
 	a.push.Send(uniqueIDs(ids, c.user.ID), push.Notification{Kind: "mention", From: c.user.Name, Where: where, Text: text,
-		Title: title, Body: text, URL: url, Tag: tag})
+		Title: title, Body: text, URL: url, Tag: tag, Icon: c.user.Picture})
 }
 
 func intersect(a, b []string) []string {

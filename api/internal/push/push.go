@@ -38,6 +38,9 @@ type Notification struct {
 	// replaces it (one per chat).
 	URL string `json:"url"`
 	Tag string `json:"tag"`
+	// The sender's picture, shown on the notification where the device can
+	// (Android and computers; iPhones always show the app's icon).
+	Icon string `json:"icon,omitempty"`
 	// Their unread messages in all chats, for the number on the app's icon
 	// (each person's own).
 	Badge int `json:"badge"`
