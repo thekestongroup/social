@@ -3,7 +3,7 @@
 // and live updates for the chats and servers lists.
 import InstallApp from '../components/InstallApp.vue'
 import { installed, offerInstall } from '../lib/install'
-import { Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
+import { CircleUserRound, Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
 import { AppShell, Button, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
@@ -37,6 +37,9 @@ watch(
 
 const installing = ref(false)
 
+// On your own profile (Profile is lit in the sidebar, not Directory).
+const mine = computed(() => !!me.value && active(`/directory/${me.value.user.id}`))
+
 const nav = computed<SidebarSection[]>(() => {
   const items: SidebarSection['items'] = [
     { label: t('titles.home'), icon: House, to: '/', active: active('/') || active('/posts', false) },
@@ -46,7 +49,10 @@ const nav = computed<SidebarSection[]>(() => {
     { label: t('titles.servers'), icon: MessagesSquare, to: '/servers', active: active('/servers') },
   ]
   // The directory is your organisation's people: personal accounts have none.
-  if (!me.value?.organisation.personal) items.push({ label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) })
+  if (!me.value?.organisation.personal) items.push({ label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) && !mine.value })
+  // Your own profile, like TikTok's: the account menu (top right) is the
+  // same in every Keston app; this is your page here.
+  if (me.value) items.push({ label: t('titles.profile'), icon: CircleUserRound, to: `/directory/${me.value.user.id}`, active: mine.value })
   items.push({ label: t('titles.settings'), icon: Settings, to: '/settings', active: active('/settings') })
   if (offerInstall && !installed.value) items.push({ label: t('install.useAsApp'), icon: Smartphone, onSelect: () => (installing.value = true) })
   const sections: SidebarSection[] = [{ items }]

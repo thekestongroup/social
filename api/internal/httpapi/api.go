@@ -299,9 +299,13 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, c *caller) {
 		}
 		giphy = map[string]string{"key": a.giphyKey, "rating": rating}
 	}
+	// Your own address is yours to see (the account menu shows it), whatever
+	// your organisation shows colleagues.
+	self := *c.user
+	self.ShownEmail = self.Email
 	writeJSON(w, http.StatusOK, map[string]any{
 		"giphy":        giphy,
-		"user":         c.user,
+		"user":         &self,
 		"organisation": c.org,
 		// What they can do here, from their organisation's settings (Keston
 		// Admin → Apps → Keston Social). editWindow: seconds after sending
