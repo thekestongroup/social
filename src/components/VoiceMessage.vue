@@ -47,6 +47,20 @@ const heard = ref<Span[]>([])
 const playing = ref(false)
 let position = 0
 let sentAt = 0
+// Where this stretch of listening started (playing, or carrying on after a
+// jump): the player adds it to `heard` only every few seconds, so it's sent
+// along with `heard` up to now, or the others' view would lose it between.
+let from: number | undefined
+
+function joined(spans: Span[]) {
+  const out: Span[] = []
+  for (const [a, b] of [...spans].filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+    const last = out.at(-1)
+    if (last && a <= last[1] + 0.25) last[1] = Math.max(last[1], b)
+    else out.push([a, b])
+  }
+  return out
+}
 
 function saved(userId?: string) {
   return props.message?.listens?.find((l) => l.mediaId === props.voice.mediaId && l.userId === userId)
@@ -67,10 +81,9 @@ function send(force = false) {
   const now = Date.now()
   if (!force && now - sentAt < 1000) return
   sentAt = now
-  // What's heard since the player last updated `heard` is filled in by the
-  // others' player from your position, so this is enough.
+  const ranges = playing.value && from !== undefined ? joined([...heard.value, [from, position]]) : heard.value
   api
-    .listen(props.message.id, props.voice.mediaId, { ranges: heard.value, position, playing: playing.value, rate: rate.value })
+    .listen(props.message.id, props.voice.mediaId, { ranges, position, playing: playing.value, rate: rate.value })
     .catch(() => {
       // Best effort: the next one carries everything heard so far.
     })
@@ -78,14 +91,18 @@ function send(force = false) {
 
 function onPlay() {
   playing.value = true
+  from = position
   send(true)
 }
 function onPause() {
   playing.value = false
+  from = undefined
   // After the player's added what was just heard to `heard`.
   setTimeout(() => send(true))
 }
 function onTime(seconds: number) {
+  // A jump (seeking): a new stretch starts here.
+  if (playing.value && (from === undefined || seconds < position - 0.25 || seconds - position > 1.5)) from = seconds
   position = seconds
   if (playing.value) send()
 }
