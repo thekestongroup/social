@@ -156,6 +156,13 @@ func (s *Store) TakeMedia(ctx context.Context) (*Media, error) {
 	return &m, err
 }
 
+// StillProcessing: the worker processing id still has it (another hour),
+// so a long video isn't taken by a second worker part-way through.
+func (s *Store) StillProcessing(ctx context.Context, id string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE media SET processing_at = now() WHERE id = $1 AND status = 'processing'`, id)
+	return err
+}
+
 // Processed: a video's stream and poster are made (the original is now
 // gone), and its real size and length.
 func (s *Store) Processed(ctx context.Context, id string, width, height int, duration float32, size int64) error {

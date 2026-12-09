@@ -143,6 +143,7 @@ func (a *API) completeUpload(w http.ResponseWriter, r *http.Request, c *caller) 
 		serverError(w, r, err)
 		return
 	}
+	a.processing()
 	writeJSON(w, http.StatusCreated, map[string]any{"id": m.ID, "kind": m.Kind, "contentType": m.ContentType,
 		"url": a.signer.URL(m.ID), "width": m.Width, "height": m.Height})
 }

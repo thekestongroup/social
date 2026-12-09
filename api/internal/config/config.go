@@ -33,6 +33,10 @@ type Config struct {
 	// "on" (the default, when ffmpeg is installed) or "off" (when a separate
 	// "keston-social worker" does it).
 	Worker string
+	// The Azure Container Apps job that processes videos (its resource ID),
+	// started when a video's uploaded. Blank: none (serve does it, or a
+	// separate "keston-social worker").
+	WorkerJob string
 }
 
 func Load() (*Config, error) {
@@ -47,6 +51,7 @@ func Load() (*Config, error) {
 		GiphyKey:      os.Getenv("KESTON_SOCIAL_GIPHY_KEY"),
 		WebDir:        env("KESTON_SOCIAL_WEB_DIR", "/srv"),
 		Worker:        env("KESTON_SOCIAL_WORKER", "on"),
+		WorkerJob:     os.Getenv("KESTON_SOCIAL_WORKER_JOB"),
 	}
 	if c.IDInternalURL == "" {
 		c.IDInternalURL = c.IDURL

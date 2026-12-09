@@ -2,7 +2,9 @@
 //
 //	keston-social serve         run it (migrating the database first); it
 //	                            processes videos too, unless KESTON_SOCIAL_WORKER=off
-//	keston-social worker        only process videos (internal/worker)
+//	keston-social worker        only process videos (internal/worker); with
+//	                            --until-empty it stops when none are left
+//	                            (for a job started when there's work)
 //	keston-social healthcheck   for Docker: exits 0 when it's running
 package main
 
@@ -20,6 +22,7 @@ import (
 
 	"github.com/thekestongroup/id/kit/auth"
 	"github.com/thekestongroup/social/api/internal/appsettings"
+	"github.com/thekestongroup/social/api/internal/azjob"
 	"github.com/thekestongroup/social/api/internal/config"
 	"github.com/thekestongroup/social/api/internal/db"
 	"github.com/thekestongroup/social/api/internal/httpapi"
@@ -48,7 +51,7 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		work(cfg)
+		work(cfg, len(os.Args) > 2 && os.Args[2] == "--until-empty")
 	case "healthcheck":
 		healthcheck()
 	default:
@@ -98,10 +101,20 @@ func serve(cfg *config.Config) {
 		slog.Warn("KESTON_SOCIAL_CLIENT_SECRET isn't set: Keston Admin won't show Social's settings")
 	}
 
+	// A separate job processes videos: start it when one's uploaded.
+	var processing func()
+	if cfg.WorkerJob != "" {
+		job, err := azjob.New(cfg.WorkerJob)
+		if err != nil {
+			fatal(err)
+		}
+		processing = job.Start
+	}
+
 	api := httpapi.New(httpapi.Options{
 		Store: st, Hub: hub, Files: files, Signer: media.Signer{Key: key},
 		Verifier: auth.NewVerifier(cfg.IDURL, cfg.ClientID, auth.NewRemoteKeys(cfg.IDInternalURL)),
-		IDURL:    cfg.IDInternalURL, GiphyKey: cfg.GiphyKey,
+		IDURL:    cfg.IDInternalURL, GiphyKey: cfg.GiphyKey, Processing: processing,
 	}).Handler()
 	app := web.Handler(cfg.WebDir, cfg.IDURL)
 
@@ -148,7 +161,7 @@ func serve(cfg *config.Config) {
 }
 
 // work only processes videos, until stopped.
-func work(cfg *config.Config) {
+func work(cfg *config.Config, untilEmpty bool) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
@@ -166,6 +179,10 @@ func work(cfg *config.Config) {
 	wk, err := worker.New(store.New(pool), files)
 	if err != nil {
 		fatal(err)
+	}
+	if untilEmpty {
+		wk.RunUntilEmpty(ctx)
+		return
 	}
 	wk.Run(ctx)
 }

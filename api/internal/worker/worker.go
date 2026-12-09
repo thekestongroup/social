@@ -107,6 +107,26 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
+// RunUntilEmpty processes videos until there are none left waiting (or ctx
+// ends), after removing abandoned uploads: for a job that's started when
+// there's work, and stops (so costs nothing) when there isn't.
+func (w *Worker) RunUntilEmpty(ctx context.Context) {
+	slog.Info("video worker running until there's nothing left", "preset", w.Preset)
+	w.sweep(ctx)
+	for ctx.Err() == nil {
+		m, err := w.Store.TakeMedia(ctx)
+		if err != nil {
+			slog.Error("worker: take", "error", err)
+			return
+		}
+		if m == nil {
+			slog.Info("video worker: nothing left to process")
+			return
+		}
+		w.process(ctx, m)
+	}
+}
+
 func (w *Worker) sweep(ctx context.Context) {
 	gone, err := w.Store.AbandonedUploads(ctx)
 	if err != nil {
@@ -129,8 +149,24 @@ func (w *Worker) process(ctx context.Context, m *store.Media) {
 		_ = w.Store.Unprocessed(ctx, m.ID)
 		return
 	}
-	job, cancel := context.WithTimeout(ctx, 3*time.Hour)
+	// An hour's video can take hours on a few CPUs. Keep hold of it while
+	// working (the hold lasts an hour; it's renewed every 10 minutes).
+	job, cancel := context.WithTimeout(ctx, 8*time.Hour)
 	defer cancel()
+	go func() {
+		t := time.NewTicker(10 * time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-job.Done():
+				return
+			case <-t.C:
+				if err := w.Store.StillProcessing(job, m.ID); err != nil {
+					log.Warn("worker: keep hold", "error", err)
+				}
+			}
+		}
+	}()
 	res, err := w.Make(job, m.ID)
 	if err != nil && ctx.Err() != nil {
 		// Stopped (a new version's starting): give it back for the next worker.
