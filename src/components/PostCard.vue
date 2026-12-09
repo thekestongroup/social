@@ -14,7 +14,13 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ post: Post; /** Shown on its own page: no link to itself. */ standalone?: boolean }>()
+const props = defineProps<{
+  post: Post
+  /** Shown on its own page: no link to itself. */
+  standalone?: boolean
+  /** Shown under the post it replies to: no "Replying to". */
+  inThread?: boolean
+}>()
 const emit = defineEmits<{ deleted: [id: string] }>()
 const { notify } = useNotifications()
 
@@ -89,6 +95,16 @@ const more = computed(() => [
         <Menu :items="more" :label="t('posts.more')" size="sm" />
       </header>
 
+      <p v-if="post.replyTo && !inThread" class="text-sm text-ink/65">
+        <i18n-t v-if="post.replyingTo" keypath="posts.replyingTo" scope="global">
+          <template #name>
+            <RouterLink :to="`/posts/${post.replyTo}`" class="text-accent-fg hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{
+              post.replyingTo.handle ? `@${post.replyingTo.handle}` : displayName(post.replyingTo)
+            }}</RouterLink>
+          </template>
+        </i18n-t>
+        <template v-else>{{ t('posts.replyingToHidden') }}</template>
+      </p>
       <h2 v-if="post.title" class="text-lg font-bold"><RichText :text="post.title" :mentions="post.mentions" /></h2>
       <p v-if="post.body" class="break-words whitespace-pre-wrap"><RichText :text="post.body" :mentions="post.mentions" /></p>
       <Attachments :items="post.attachments" />

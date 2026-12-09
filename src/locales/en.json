@@ -194,7 +194,9 @@
     "likes": "likes | like | likes",
     "replyCount": "{n} replies | {n} reply | {n} replies",
     "deleteTitle": "Delete this post?",
-    "deleteDescription": "It's deleted for everyone, with its replies. This can't be undone."
+    "deleteDescription": "It's deleted for everyone, with its replies. This can't be undone.",
+    "replyingTo": "Replying to {name}",
+    "replyingToHidden": "Replying to a post you can't see"
   },
   "directory": {
     "withOutside": "Everyone at {organisation}. Find people elsewhere by their email address.",

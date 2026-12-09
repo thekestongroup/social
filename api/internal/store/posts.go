@@ -20,6 +20,9 @@ type Post struct {
 	Attachments json.RawMessage `json:"attachments"`
 	Public      bool            `json:"public"`
 	ReplyTo     *string         `json:"replyTo,omitempty"`
+	// Whose post it replies to ("Replying to @ben"), when the viewer may
+	// see that post.
+	ReplyingTo *ReplyingTo `json:"replyingTo,omitempty"`
 	CreatedAt   time.Time       `json:"createdAt"`
 	Likes       int             `json:"likes"`
 	Liked       bool            `json:"liked"`
@@ -27,6 +30,12 @@ type Post struct {
 	// Who it mentions (IDs, then filled in by the API).
 	MentionIDs []string `json:"-"`
 	Mentions   []User   `json:"mentions"`
+}
+
+type ReplyingTo struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Handle string `json:"handle,omitempty"`
 }
 
 // Viewer is who's looking: what they may see depends on their organisation.
@@ -45,7 +54,10 @@ const postColumns = `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.r
 	(SELECT count(*) FROM post_likes l WHERE l.post_id = p.id),
 	EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
 	(SELECT count(*) FROM posts r WHERE r.reply_to = p.id AND r.deleted_at IS NULL),
-	u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.picture, o.name, o.personal`
+	u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.picture, o.name, o.personal,
+	(SELECT json_build_object('id', pu.id, 'name', pu.name, 'handle', coalesce(pu.handle, ''))
+		FROM posts pp JOIN users pu ON pu.id = pp.author_id
+		WHERE pp.id = p.reply_to AND pp.deleted_at IS NULL AND (pp.organisation_id = $2 OR (pp.public AND $3)))`
 
 func scanPosts(rows pgx.Rows, err error) ([]Post, error) {
 	if err != nil {
@@ -53,9 +65,14 @@ func scanPosts(rows pgx.Rows, err error) ([]Post, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Post, error) {
 		var p Post
+		var replyingTo []byte
 		err := r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.Attachments, &p.Public, &p.ReplyTo, &p.CreatedAt, &p.MentionIDs,
 			&p.Likes, &p.Liked, &p.Replies, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Handle, &p.Author.Picture,
-			&p.Author.Organisation, &p.Author.Personal)
+			&p.Author.Organisation, &p.Author.Personal, &replyingTo)
+		if err == nil && replyingTo != nil {
+			p.ReplyingTo = new(ReplyingTo)
+			err = json.Unmarshal(replyingTo, p.ReplyingTo)
+		}
 		return p, err
 	})
 }

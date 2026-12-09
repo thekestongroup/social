@@ -110,6 +110,8 @@ export interface Post {
   attachments: Attachment[]
   public: boolean
   replyTo?: string
+  /** Whose post it replies to, if they may see it ("Replying to @ben"). */
+  replyingTo?: { id: string; name: string; handle?: string }
   createdAt: string
   likes: number
   liked: boolean
