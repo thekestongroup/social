@@ -260,10 +260,24 @@
     "join": "Join",
     "name": "Name",
     "descriptionOptional": "Description (optional)",
-    "open": "Open to join",
-    "openDescriptionPersonal": "Let anyone on Keston Social find and join it. Otherwise, people join when an admin adds them.",
-    "openDescription": "Let anyone at {organisation} find and join it. Otherwise, people join when an admin adds them.",
-    "make": "Make server"
+    "make": "Make server",
+    "access": {
+      "label": "Who can join",
+      "everyone": "Anyone at {organisation}",
+      "everyonePersonal": "Anyone on Keston Social",
+      "invite": "Invite only",
+      "inviteDescription": "Hidden. People join when an admin adds them.",
+      "open": "Open",
+      "openDescription": "{who} can find it and join.",
+      "approval": "Require admin approval",
+      "approvalDescription": "{who} can find it and ask to join. An admin approves each request."
+    },
+    "askToJoin": "Ask to join",
+    "requested": "Requested",
+    "requestSent": "Request sent",
+    "requestSentDescription": "An admin of {name} will approve it.",
+    "withdraw": "Withdraw request",
+    "couldntWithdraw": "Couldn't withdraw your request"
   },
   "upload": {
     "shortTooLong": "Shorts can be up to 90 seconds. Post it as a video instead.",
@@ -327,11 +341,18 @@
     "channelName": "Channel name",
     "channelPlaceholder": "e.g. announcements",
     "addChannelButton": "Add channel",
-    "openDescription": "Let people find and join it.",
     "deleteTitle": "Delete {name}?",
     "deleteDescription": "Its channels and messages are deleted for everyone. This can't be undone.",
     "leaveTitle": "Leave {name}?",
-    "leaveButton": "Leave"
+    "leaveButton": "Leave",
+    "askDescription": "An admin approves who joins. Ask to see its channels and talk.",
+    "waiting": "Your request to join {name} is waiting for an admin.",
+    "requests": "Join requests",
+    "requestsCount": "Join requests ({n})",
+    "noRequests": "No one's waiting to join.",
+    "approve": "Approve",
+    "decline": "Decline",
+    "couldntAnswer": "Couldn't answer that request"
   },
   "typing": {
     "one": "{name} is typing…",

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Servers: groups with channels. Yours, ones you can join, and making one.
 import { Compass, Hash, Plus, Search } from '@lucide/vue'
-import { Button, Card, EmptyState, Input, InputTextArea, PageHeader, PageSection, Slideover, Switch, useNotifications } from '@thekestongroup/ui'
+import { Button, Card, EmptyState, Input, InputTextArea, PageHeader, PageSection, Slideover, useNotifications } from '@thekestongroup/ui'
 import { onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import JoinAccess from '../components/JoinAccess.vue'
 import { api, type Server } from '../lib/api'
 import { loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
@@ -27,7 +28,13 @@ onMounted(search)
 
 async function join(s: Server) {
   try {
-    await api.joinServer(s.id)
+    const now = await api.joinServer(s.id)
+    if (!now.role) {
+      // Needs approval: asked, and waiting.
+      discover.value = discover.value.map((x) => (x.id === s.id ? now : x))
+      notify({ type: 'success', title: t('servers.requestSent'), description: t('servers.requestSentDescription', { name: s.name }) })
+      return
+    }
     await loadServers()
     void router.push(`/servers/${s.id}`)
   } catch (e) {
@@ -35,8 +42,17 @@ async function join(s: Server) {
   }
 }
 
+async function withdraw(s: Server) {
+  try {
+    const now = await api.withdrawJoinRequest(s.id)
+    discover.value = discover.value.map((x) => (x.id === s.id ? now : x))
+  } catch (e) {
+    notify({ type: 'error', title: t('servers.couldntWithdraw'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
 const creating = ref(false)
-const form = ref({ name: '', description: '', open: false })
+const form = ref({ name: '', description: '', open: false, approval: false })
 const saving = ref<'idle' | 'loading'>('idle')
 async function create() {
   saving.value = 'loading'
@@ -44,7 +60,7 @@ async function create() {
     const s = await api.createServer(form.value)
     await loadServers()
     creating.value = false
-    form.value = { name: '', description: '', open: false }
+    form.value = { name: '', description: '', open: false, approval: false }
     void router.push(`/servers/${s.id}`)
   } catch (e) {
     notify({ type: 'error', title: t('servers.couldntMake'), description: e instanceof Error ? e.message : String(e) })
@@ -92,8 +108,9 @@ const organisation = () => me.value?.organisation.name ?? ''
                 <span class="font-bold">{{ s.name }}</span>
                 <span v-if="s.description" class="line-clamp-2 text-sm text-ink/65">{{ s.description }}</span>
                 <div class="mt-auto flex items-center justify-between">
-                  <span class="text-xs text-ink/65">{{ t('servers.members', s.members) }}</span>
-                  <Button size="sm" variant="primary" @click="join(s)">{{ t('servers.join') }}</Button>
+                  <span class="text-xs text-ink/65">{{ s.requested ? t('servers.requested') : t('servers.members', s.members) }}</span>
+                  <Button v-if="s.requested" size="sm" variant="ghost" @click="withdraw(s)">{{ t('servers.withdraw') }}</Button>
+                  <Button v-else size="sm" variant="primary" @click="join(s)">{{ s.approval ? t('servers.askToJoin') : t('servers.join') }}</Button>
                 </div>
               </div>
             </Card>
@@ -102,12 +119,12 @@ const organisation = () => me.value?.organisation.name ?? ''
       </div>
     </PageSection>
 
-    <Slideover v-model:open="creating" :title="t('servers.new')" :unsaved-changes="!!form.name" @discard="form = { name: '', description: '', open: false }">
+    <Slideover v-model:open="creating" :title="t('servers.new')" :unsaved-changes="!!form.name" @discard="form = { name: '', description: '', open: false, approval: false }">
       <template #body>
         <form id="new-server" class="flex flex-col gap-4" @submit.prevent="create">
           <Input v-model="form.name" :label="t('servers.name')" :max-length="100" />
           <InputTextArea v-model="form.description" :label="t('servers.descriptionOptional')" :max-length="500" />
-          <Switch v-model="form.open" :label="t('servers.open')" :description="personal() ? t('servers.openDescriptionPersonal') : t('servers.openDescription', { organisation: organisation() })" />
+          <JoinAccess v-model:open="form.open" v-model:approval="form.approval" />
         </form>
       </template>
       <template #footer>

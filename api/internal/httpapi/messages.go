@@ -439,6 +439,8 @@ type serverIn struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Open        bool   `json:"open"`
+	// Open, but joining needs an owner or admin's approval.
+	Approval bool `json:"approval"`
 }
 
 func (in *serverIn) check(w http.ResponseWriter) bool {
@@ -456,7 +458,7 @@ func (a *API) createServer(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !readJSON(w, r, &in) || !in.check(w) {
 		return
 	}
-	id, err := a.st.CreateServer(r.Context(), c.org.ID, c.user.ID, in.Name, in.Description, in.Open)
+	id, err := a.st.CreateServer(r.Context(), c.org.ID, c.user.ID, in.Name, in.Description, in.Open, in.Approval)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -480,6 +482,9 @@ func (a *API) serverFor(w http.ResponseWriter, r *http.Request, c *caller, id st
 
 func (a *API) writeServer(w http.ResponseWriter, r *http.Request, c *caller, id string, status int) {
 	if s, ok := a.serverFor(w, r, c, id); ok {
+		if s.Role == "" {
+			s.Channels = nil // what's inside is for members
+		}
 		writeJSON(w, status, s)
 	}
 }
@@ -516,7 +521,7 @@ func (a *API) updateServer(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !readJSON(w, r, &in) || !in.check(w) {
 		return
 	}
-	if err := a.st.UpdateServer(r.Context(), s.ID, in.Name, in.Description, in.Open); err != nil {
+	if err := a.st.UpdateServer(r.Context(), s.ID, in.Name, in.Description, in.Open, in.Approval); err != nil {
 		serverError(w, r, err)
 		return
 	}
@@ -547,7 +552,16 @@ func (a *API) joinServer(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !ok {
 		return
 	}
-	if s.Role == "" {
+	switch {
+	case s.Role != "":
+	case s.Approval:
+		// Asks to join; its owner and admins say yes or no.
+		if err := a.st.RequestToJoin(r.Context(), s.ID, c.user.ID); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		a.publishToAdmins(r.Context(), s.ID)
+	default:
 		if err := a.st.JoinServer(r.Context(), s.ID, []string{c.user.ID}); err != nil {
 			serverError(w, r, err)
 			return
@@ -555,6 +569,82 @@ func (a *API) joinServer(w http.ResponseWriter, r *http.Request, c *caller) {
 		a.publishServer(r.Context(), s.ID)
 	}
 	a.writeServer(w, r, c, s.ID, http.StatusOK)
+}
+
+// publishToAdmins: its owner and admins see the number waiting change.
+func (a *API) publishToAdmins(ctx context.Context, serverID string) {
+	if ids, err := a.st.ServerAdminIDs(ctx, serverID); err == nil {
+		a.hub.Publish(ctx, live.Event{To: ids, Type: "server", ServerID: serverID})
+	}
+}
+
+// DELETE /api/servers/{id}/join: no longer waiting to join.
+func (a *API) withdrawJoinRequest(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverFor(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if had, err := a.st.DropJoinRequest(r.Context(), s.ID, c.user.ID); err != nil {
+		serverError(w, r, err)
+		return
+	} else if had {
+		a.publishToAdmins(r.Context(), s.ID)
+	}
+	a.writeServer(w, r, c, s.ID, http.StatusOK)
+}
+
+// GET /api/servers/{id}/requests: who's waiting (owner and admins).
+func (a *API) joinRequests(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverAdmin(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	users, err := a.st.JoinRequests(r.Context(), s.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	for i := range users {
+		users[i].ShowEmailTo(c.user, c.org.Personal)
+	}
+	writeJSON(w, http.StatusOK, users)
+}
+
+// POST /api/servers/{id}/requests/{user} {approve}: in, or not.
+func (a *API) answerJoinRequest(w http.ResponseWriter, r *http.Request, c *caller) {
+	s, ok := a.serverAdmin(w, r, c, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var in struct {
+		Approve bool `json:"approve"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	user := r.PathValue("user")
+	var had bool
+	var err error
+	if in.Approve {
+		had, err = a.st.ApproveJoinRequest(r.Context(), s.ID, user)
+	} else {
+		had, err = a.st.DropJoinRequest(r.Context(), s.ID, user)
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	if !had {
+		storeError(w, r, store.ErrNotFound)
+		return
+	}
+	if in.Approve {
+		a.publishServer(r.Context(), s.ID) // members, them included
+	} else {
+		a.publishToAdmins(r.Context(), s.ID)
+		a.hub.Publish(r.Context(), live.Event{To: []string{user}, Type: "server", ServerID: s.ID})
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) leaveServer(w http.ResponseWriter, r *http.Request, c *caller) {

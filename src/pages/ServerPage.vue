@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A server: its channels on the left, the open channel's messages, and (for
 // its admins) its settings, channels and members.
-import { Hash, LogOut, Plus, Settings2, Trash2, UserPlus, Users } from '@lucide/vue'
+import { Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
 import {
   AsyncState,
   Avatar,
@@ -13,17 +13,18 @@ import {
   Menu,
   Slideover,
   Spinner,
-  Switch,
   useNotifications,
 } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
+import JoinAccess from '../components/JoinAccess.vue'
 import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
 import { api, oldestFirst, type Attachment, type Message, type Server, type User } from '../lib/api'
 import { onLive } from '../lib/live'
 import { useTyping } from '../lib/typing'
+import { displayName } from '../lib/nicknames'
 import { avatarOf, loadServers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
@@ -120,8 +121,19 @@ onBeforeUnmount(() => stop?.())
 
 // ── Joining and leaving ─────────────────────────────────────────────────
 async function join() {
-  server.value = await api.joinServer(props.id)
-  await loadServers()
+  try {
+    server.value = await api.joinServer(props.id)
+    if (server.value.role) await loadServers()
+  } catch (e) {
+    notify({ type: 'error', title: t('servers.couldntJoin'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+async function withdraw() {
+  try {
+    server.value = await api.withdrawJoinRequest(props.id)
+  } catch (e) {
+    notify({ type: 'error', title: t('servers.couldntWithdraw'), description: e instanceof Error ? e.message : String(e) })
+  }
 }
 const leaving = ref(false)
 async function leave() {
@@ -132,10 +144,10 @@ async function leave() {
 
 // ── Settings (admins) ───────────────────────────────────────────────────
 const settingsOpen = ref(false)
-const form = ref({ name: '', description: '', open: false })
+const form = ref({ name: '', description: '', open: false, approval: false })
 function openSettings() {
   if (!server.value) return
-  form.value = { name: server.value.name, description: server.value.description, open: server.value.open }
+  form.value = { name: server.value.name, description: server.value.description, open: server.value.open, approval: server.value.approval }
   settingsOpen.value = true
 }
 async function saveSettings() {
@@ -174,6 +186,31 @@ async function deleteChannel(id: string) {
     void router.push(`/servers/${props.id}`)
   } catch (e) {
     notify({ type: 'error', title: t('server.couldntDeleteChannel'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+// ── Join requests (owner and admins) ────────────────────────────────────
+const requestsOpen = ref(false)
+const requests = ref<User[]>([])
+async function openRequests() {
+  requestsOpen.value = true
+  requests.value = await api.joinRequests(props.id)
+}
+// Someone asked or withdrew while it's open: keep the list current.
+watch(
+  () => server.value?.requests,
+  async () => {
+    if (requestsOpen.value) requests.value = await api.joinRequests(props.id).catch(() => requests.value)
+  },
+)
+async function answer(u: User, approve: boolean) {
+  try {
+    await api.answerJoinRequest(props.id, u.id, approve)
+    requests.value = requests.value.filter((x) => x.id !== u.id)
+    await load()
+    if (membersOpen.value) members.value = await api.serverMembers(props.id)
+  } catch (e) {
+    notify({ type: 'error', title: t('server.couldntAnswer'), description: e instanceof Error ? e.message : String(e) })
   }
 }
 
@@ -229,6 +266,12 @@ const channelItems = computed<MenuItem[]>(() =>
 )
 const serverMenu = computed(() => {
   const items: MenuItem[] = [{ label: t('server.members'), icon: Users, onSelect: () => void openMembers() }]
+  if (admin.value && server.value?.approval)
+    items.push({
+      label: server.value.requests ? t('server.requestsCount', { n: server.value.requests }) : t('server.requests'),
+      icon: UserCheck,
+      onSelect: () => void openRequests(),
+    })
   if (admin.value)
     items.push(
       { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => (inviting.value = true) },
@@ -281,8 +324,21 @@ const serverMenu = computed(() => {
           <Menu class="md:hidden" :items="[...channelItems, ...serverMenu]" :label="t('server.channelsAndMenu')" size="sm" />
         </header>
         <div v-if="!server.role" class="flex flex-1 items-center justify-center p-6">
-          <EmptyState :icon="Users" :title="t('server.join', { name: server.name })" :description="server.description || t('server.joinDescription')">
-            <Button variant="primary" @click="join">{{ t('server.joinButton') }}</Button>
+          <EmptyState
+            v-if="server.requested"
+            :icon="UserCheck"
+            :title="t('servers.requestSent')"
+            :description="t('server.waiting', { name: server.name })"
+          >
+            <Button @click="withdraw">{{ t('servers.withdraw') }}</Button>
+          </EmptyState>
+          <EmptyState
+            v-else
+            :icon="Users"
+            :title="t('server.join', { name: server.name })"
+            :description="server.description || (server.approval ? t('server.askDescription') : t('server.joinDescription'))"
+          >
+            <Button variant="primary" @click="join">{{ server.approval ? t('servers.askToJoin') : t('server.joinButton') }}</Button>
           </EmptyState>
         </div>
         <template v-else>
@@ -319,6 +375,23 @@ const serverMenu = computed(() => {
       </template>
     </Slideover>
 
+    <Slideover v-model:open="requestsOpen" :title="t('server.requests')" :description="server?.name">
+      <template #body>
+        <EmptyState v-if="!requests.length" :icon="UserCheck" size="sm" :title="t('server.noRequests')" />
+        <ul v-else class="flex flex-col gap-1">
+          <li v-for="u in requests" :key="u.id" class="flex items-center gap-3 rounded-lg p-2">
+            <Avatar :user="avatarOf(u)" size="sm" decorative />
+            <span class="flex min-w-0 flex-1 flex-col">
+              <RouterLink :to="`/directory/${u.id}`" class="truncate text-sm font-bold hover:underline">{{ displayName(u) }}</RouterLink>
+              <span v-if="u.email || u.handle" class="truncate text-xs text-ink/65">{{ u.email || `@${u.handle}` }}</span>
+            </span>
+            <Button size="sm" variant="ghost" @click="answer(u, false)">{{ t('server.decline') }}</Button>
+            <Button size="sm" variant="primary" @click="answer(u, true)">{{ t('server.approve') }}</Button>
+          </li>
+        </ul>
+      </template>
+    </Slideover>
+
     <Slideover v-model:open="inviting" :title="t('chats.addPeople')" :description="server?.name">
       <template #body>
         <PeoplePicker v-model="invite" own-only :exclude="members.map((m) => m.id)" />
@@ -344,7 +417,7 @@ const serverMenu = computed(() => {
         <form id="server-settings" class="flex flex-col gap-4" @submit.prevent="saveSettings">
           <Input v-model="form.name" :label="t('servers.name')" :max-length="100" />
           <InputTextArea v-model="form.description" :label="t('upload.description')" :max-length="500" />
-          <Switch v-model="form.open" :label="t('servers.open')" :description="t('server.openDescription')" />
+          <JoinAccess v-model:open="form.open" v-model:approval="form.approval" />
         </form>
       </template>
       <template #footer>
