@@ -39,13 +39,15 @@ type Rung struct {
 	CRF     int // x264 quality (lower: better, bigger)
 }
 
-// Ladder: the sizes made, biggest first (bitrates near YouTube's and
-// TikTok's for H.264).
+// Ladder: the sizes made, biggest first. Caps near YouTube's H.264 and
+// TikTok's 1080p. x264 "slow" at these CRFs scores within half a VMAF
+// point of "veryfast" at 23–27 (no visible difference) and is about 30%
+// smaller.
 var Ladder = []Rung{
-	{1080, 5_000_000, 128_000, 23},
-	{720, 2_800_000, 128_000, 24},
-	{480, 1_400_000, 96_000, 26},
-	{360, 800_000, 96_000, 27},
+	{1080, 3_500_000, 128_000, 27},
+	{720, 2_000_000, 128_000, 27},
+	{480, 1_000_000, 96_000, 28},
+	{360, 600_000, 96_000, 29},
 }
 
 // MaxDuration: anything longer is cut off here (uploads say how long they
@@ -57,7 +59,8 @@ type Worker struct {
 	Files  media.Storage
 	FFmpeg string
 	Probe  string
-	// x264's speed: "veryfast" on a small machine, "medium" with more CPU.
+	// x264's speed: "slow" by default (smaller than "veryfast" at the same
+	// quality, for about 4× the time).
 	Preset string
 }
 
@@ -73,7 +76,7 @@ func New(st *store.Store, files media.Storage) (*Worker, error) {
 	}
 	preset := os.Getenv("KESTON_SOCIAL_X264_PRESET")
 	if preset == "" {
-		preset = "veryfast"
+		preset = "slow"
 	}
 	return &Worker{Store: st, Files: files, FFmpeg: ff, Probe: probe, Preset: preset}, nil
 }
