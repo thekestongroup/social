@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -102,42 +103,31 @@ func (s *Sender) Send(userIDs []string, n Notification) {
 // keys. gone: the device's subscription has ended (notifications turned
 // off, or the app removed).
 func (s *Sender) deliver(ctx context.Context, sub store.PushSubscription, payload []byte) (gone bool) {
-	var n struct {
-		Tag string `json:"tag"`
-	}
-	_ = json.Unmarshal(payload, &n)
+	// No Topic: Apple turns it into a collapse ID, so a chat's notifications
+	// replaced each other (or were dropped) on iPhones. Every message is its own.
 	res, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
 		Endpoint: sub.Endpoint, Keys: webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth},
 	}, &webpush.Options{
 		HTTPClient: s.client, Subscriber: s.subject, VAPIDPublicKey: s.public, VAPIDPrivateKey: s.private,
-		TTL: 24 * 60 * 60, Urgency: webpush.UrgencyHigh, Topic: topic(n.Tag),
+		TTL: 24 * 60 * 60, Urgency: webpush.UrgencyHigh,
 	})
+	host := ""
+	if u, perr := url.Parse(sub.Endpoint); perr == nil {
+		host = u.Host
+	}
 	if err != nil {
-		slog.Warn("push", "error", err)
+		slog.Warn("push", "user", sub.UserID, "service", host, "error", err)
 		return false
 	}
 	res.Body.Close()
+	// Every send, so a notification that didn't arrive can be traced: the
+	// push service (Apple, Google, Mozilla) and what it said.
+	slog.Info("push sent", "user", sub.UserID, "service", host, "status", res.StatusCode)
 	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
 		return true
 	}
 	if res.StatusCode >= 400 {
-		slog.Warn("push", "status", res.StatusCode)
+		slog.Warn("push", "user", sub.UserID, "service", host, "status", res.StatusCode)
 	}
 	return false
-}
-
-// topic: a push service keeps only the latest waiting message per topic
-// (up to 32 URL-safe characters): the tag's letters and digits, the last 32
-// (an ID's, without its dashes).
-func topic(tag string) string {
-	var out []rune
-	for _, r := range tag {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
-			out = append(out, r)
-		}
-	}
-	if len(out) > 32 {
-		out = out[len(out)-32:]
-	}
-	return string(out)
 }

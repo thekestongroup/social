@@ -16,23 +16,6 @@ import (
 	"github.com/thekestongroup/social/api/internal/store"
 )
 
-func TestTopic(t *testing.T) {
-	cases := map[string]string{
-		"chat-82c9da85-026a-4f82-a897-96f64e505319": "82c9da85026a4f82a89796f64e505319",
-		"post-1":    "post1",
-		"":          "",
-		"a b/c?d=e": "abcde",
-	}
-	for in, want := range cases {
-		if got := topic(in); got != want {
-			t.Errorf("topic(%q) = %q, want %q", in, got, want)
-		}
-		if len(topic(in)) > 32 {
-			t.Errorf("topic(%q) too long", in)
-		}
-	}
-}
-
 func TestNewWithoutKeys(t *testing.T) {
 	var s *Sender = New(nil, "", "", "")
 	if s != nil || s.PublicKey() != "" {
@@ -80,7 +63,7 @@ func TestDeliver(t *testing.T) {
 	if a := got.Header.Get("Authorization"); !strings.HasPrefix(a, "vapid t=") || !strings.Contains(a, "k="+pub) {
 		t.Errorf("Authorization = %q", a)
 	}
-	if got.Header.Get("Content-Encoding") != "aes128gcm" || got.Header.Get("Topic") != "82c9da85026a4f82a89796f64e505319" ||
+	if got.Header.Get("Content-Encoding") != "aes128gcm" || got.Header.Get("Topic") != "" ||
 		got.Header.Get("Urgency") != "high" || got.Header.Get("TTL") != "86400" {
 		t.Errorf("headers = %v", got.Header)
 	}
