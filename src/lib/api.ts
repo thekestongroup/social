@@ -61,7 +61,15 @@ export interface Me {
    * Apps → Keston Social). editWindow: seconds after sending that a message
    * can be edited; 0 is any time.
    */
-  can: { outside: boolean; public: boolean; edit: boolean; editWindow: number; gifs: boolean }
+  can: {
+    outside: boolean
+    public: boolean
+    edit: boolean
+    editWindow: number
+    gifs: boolean
+    /** Their organisation limits reactions to these emoji; null is any. */
+    reactions: string[] | null
+  }
   /** GIF search: the app calls Giphy itself, with this key and rating. */
   giphy: { key: string; rating: string } | null
 }
@@ -306,6 +314,8 @@ export const api = {
   joinServer: (id: string) => call<Server>('POST', `/servers/${id}/join`),
   reactToMessage: (id: string, emoji: string, on: boolean) =>
     call<Reaction[]>(on ? 'PUT' : 'DELETE', `/messages/${id}/reactions/${encodeURIComponent(emoji)}`),
+  /** The emoji they react with most, most first. */
+  favouriteReactions: () => call<string[]>('GET', '/me/reactions'),
   reactToPost: (id: string, emoji: string, on: boolean) =>
     call<Reaction[]>(on ? 'PUT' : 'DELETE', `/posts/${id}/reactions/${encodeURIComponent(emoji)}`),
   leaveServer: (id: string) => call<void>('POST', `/servers/${id}/leave`),

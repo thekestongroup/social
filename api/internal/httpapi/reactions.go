@@ -16,6 +16,7 @@ import (
 //	DELETE /api/messages/{id}/reactions/{emoji}   take it back
 //	PUT    /api/posts/{id}/reactions/{emoji}
 //	DELETE /api/posts/{id}/reactions/{emoji}
+//	GET    /api/me/reactions                      the ones they use most
 //
 // Each answers with the reactions now. Messages tell everyone in the chat
 // or server (a "message" event, so they fetch it again).
@@ -46,6 +47,11 @@ func reactionEmoji(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func (a *API) react(w http.ResponseWriter, r *http.Request, c *caller, on store.ReactionsOn, id, emoji string) bool {
+	// Their organisation may limit them to a set list (taking one back is fine).
+	if r.Method == http.MethodPut && !c.user.Abilities.MayReact(emoji) {
+		invalid(w, "reactionNotAllowed", "Your organisation doesn't allow that reaction.")
+		return false
+	}
 	err := a.st.React(r.Context(), on, id, c.user.ID, emoji, r.Method == http.MethodPut)
 	if errors.Is(err, store.ErrTooMany) {
 		invalid(w, "tooManyReactions", "That has as many different reactions as it can have.")
@@ -56,6 +62,17 @@ func (a *API) react(w http.ResponseWriter, r *http.Request, c *caller, on store.
 		return false
 	}
 	return true
+}
+
+// favouriteReactions: the emoji they react with most (up to 8), for the
+// picker's quick row.
+func (a *API) favouriteReactions(w http.ResponseWriter, r *http.Request, c *caller) {
+	list, err := a.st.FavouriteReactions(r.Context(), c.user.ID, 8)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (a *API) reactToMessage(w http.ResponseWriter, r *http.Request, c *caller) {

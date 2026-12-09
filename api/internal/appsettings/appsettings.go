@@ -29,6 +29,8 @@ const (
 	Emails       = "people.emails"
 	Presence     = "people.presence"
 	Receipts     = "messages.readReceipts"
+	Limit        = "messages.limitReactions"
+	ReactionSet  = "messages.reactionSet"
 )
 
 // Abilities: what one person can do, from their organisation's settings.
@@ -45,6 +47,9 @@ type Abilities struct {
 	Presence bool
 	// Send read receipts in chats (and so see others').
 	Receipts bool
+	// React only with ReactionSet's emoji (organisations only).
+	LimitReactions bool
+	ReactionSet    string
 }
 
 // Defaults: what settings.json says, for anything an organisation hasn't set.
@@ -82,6 +87,13 @@ func Defaults() Abilities {
 			a.Presence = p.Default
 		case Receipts:
 			a.Receipts = p.Default
+		case Limit:
+			a.LimitReactions = p.Default
+			for _, c := range p.Choices {
+				if c.Key == ReactionSet {
+					a.ReactionSet = c.Default
+				}
+			}
 		}
 	}
 	return a
@@ -118,6 +130,12 @@ func (r Resolved) Apply() Abilities {
 	if v, ok := r.Policies[Receipts]; ok {
 		a.Receipts = v
 	}
+	if v, ok := r.Policies[Limit]; ok {
+		a.LimitReactions = v
+	}
+	if v, ok := r.Choices[ReactionSet]; ok && reactionSets[v] != nil {
+		a.ReactionSet = v
+	}
 	return a
 }
 
@@ -136,6 +154,38 @@ func (a Abilities) CanEditNow(sent, now time.Time) bool {
 	}
 	d, ok := windows[a.EditWindow]
 	return ok && (d == 0 || now.Sub(sent) <= d)
+}
+
+// The set lists of reactions (messages.reactionSet's options).
+var reactionSets = map[string][]string{
+	"everyday": {"👍", "❤️", "😂", "😮", "😢", "🙏"},
+	"work":     {"👍", "✅", "👀", "🙏", "🎉", "❤️"},
+	"approval": {"👍", "👎", "✅", "❌", "👀"},
+}
+
+// Reactions: the emoji they may react with, or nil for any.
+func (a Abilities) Reactions() []string {
+	if !a.LimitReactions {
+		return nil
+	}
+	if s := reactionSets[a.ReactionSet]; s != nil {
+		return s
+	}
+	return reactionSets["work"]
+}
+
+// MayReact: emoji is one they may react with.
+func (a Abilities) MayReact(emoji string) bool {
+	set := a.Reactions()
+	if set == nil {
+		return true
+	}
+	for _, e := range set {
+		if e == emoji {
+			return true
+		}
+	}
+	return false
 }
 
 // EditWindowSeconds: for the web app; 0 is any time.

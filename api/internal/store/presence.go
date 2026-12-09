@@ -102,6 +102,7 @@ func (s *Store) PresenceOf(ctx context.Context, viewer *User, ids []string) ([]P
 		if err := rows.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
 			&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &u.Abilities.Emails,
 			&u.Abilities.Presence, &u.Abilities.Receipts, &u.LastSeen, &u.ReadReceipts,
+			&u.Abilities.LimitReactions, &u.Abilities.ReactionSet,
 			&active, &online, &away, &friends, &shareChat); err != nil {
 			return nil, err
 		}

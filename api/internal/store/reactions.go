@@ -48,6 +48,27 @@ func (s *Store) Reactions(ctx context.Context, on ReactionsOn, ids []string, vie
 	return out, rows.Err()
 }
 
+// FavouriteReactions: the emoji userID reacts with most, most first.
+func (s *Store) FavouriteReactions(ctx context.Context, userID string, n int) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `SELECT emoji FROM (
+			SELECT emoji, created_at FROM message_reactions WHERE user_id = $1
+			UNION ALL SELECT emoji, created_at FROM post_reactions WHERE user_id = $1
+		) r GROUP BY emoji ORDER BY count(*) DESC, max(created_at) DESC LIMIT $2`, userID, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var e string
+		if err := rows.Scan(&e); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // React adds (on) or takes away userID's emoji on id. Adding a new kind
 // past MaxReactionKinds does nothing (ErrTooMany).
 func (s *Store) React(ctx context.Context, on ReactionsOn, id, userID, emoji string, add bool) error {
