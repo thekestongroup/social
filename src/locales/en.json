@@ -432,7 +432,12 @@
     "add": "Add a reaction",
     "reactWith": "React with {emoji}",
     "label": "{emoji}: {n} reaction | {emoji}: {n} reaction | {emoji}: {n} reactions",
-    "couldntReact": "Couldn't react"
+    "couldntReact": "Couldn't react",
+    "other": "Another emoji",
+    "otherLabel": "Any emoji",
+    "otherHint": "Type or paste an emoji",
+    "react": "React",
+    "notEmoji": "That isn't an emoji"
   },
   "pwa": {
     "updateReady": "A new version of Keston Social is ready",

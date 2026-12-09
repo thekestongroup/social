@@ -74,7 +74,7 @@ type User struct {
 	// colleagues allowed to see it (ShowEmailTo).
 	Email      string `json:"-"`
 	ShownEmail string `json:"email,omitempty"`
-	Picture string `json:"picture,omitempty"`
+	Picture    string `json:"picture,omitempty"`
 	// Filled in for lists of people: their organisation's name, and
 	// whether it's a personal account.
 	Organisation string `json:"organisation,omitempty"`
@@ -89,13 +89,14 @@ type User struct {
 
 const userColumns = `u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.email, u.picture, o.name, o.personal,
 	u.can_edit, u.edit_window, o.personal OR u.outside, o.personal OR u.public, u.emails, u.org_presence, u.org_receipts,
-	u.last_seen, u.read_receipts`
+	u.last_seen, u.read_receipts, NOT o.personal AND u.limit_reactions, u.reaction_set`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
 		&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &u.Abilities.Emails,
-		&u.Abilities.Presence, &u.Abilities.Receipts, &u.LastSeen, &u.ReadReceipts)
+		&u.Abilities.Presence, &u.Abilities.Receipts, &u.LastSeen, &u.ReadReceipts,
+		&u.Abilities.LimitReactions, &u.Abilities.ReactionSet)
 	return &u, notFound(err)
 }
 
@@ -230,8 +231,8 @@ func CanContact(a *User, b *User) bool {
 // SaveAbilities keeps what someone can do (from Keston ID) up to date.
 func (s *Store) SaveAbilities(ctx context.Context, userID string, a appsettings.Abilities) error {
 	_, err := s.DB.Exec(ctx, `UPDATE users SET can_edit = $2, edit_window = $3, outside = $4, public = $5, emails = $6,
-		org_presence = $7, org_receipts = $8 WHERE id = $1`,
-		userID, a.Edit, a.EditWindow, a.Outside, a.Public, a.Emails, a.Presence, a.Receipts)
+		org_presence = $7, org_receipts = $8, limit_reactions = $9, reaction_set = $10 WHERE id = $1`,
+		userID, a.Edit, a.EditWindow, a.Outside, a.Public, a.Emails, a.Presence, a.Receipts, a.LimitReactions, a.ReactionSet)
 	return err
 }
 

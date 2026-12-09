@@ -151,6 +151,57 @@
         "en-GB": "Not sent"
       },
       "default": true
+    },
+    {
+      "key": "messages.limitReactions",
+      "title": {
+        "en-GB": "Limited reactions"
+      },
+      "description": {
+        "en-GB": "React to messages and replies only with a set list of emoji, instead of any emoji."
+      },
+      "question": {
+        "en-GB": "Whose reactions are limited to a set list"
+      },
+      "allowLabel": {
+        "en-GB": "Set list only"
+      },
+      "denyLabel": {
+        "en-GB": "Any emoji"
+      },
+      "default": false,
+      "choices": [
+        {
+          "key": "messages.reactionSet",
+          "title": {
+            "en-GB": "Which emoji"
+          },
+          "description": {
+            "en-GB": "The reactions they can use."
+          },
+          "default": "work",
+          "options": [
+            {
+              "value": "everyday",
+              "label": {
+                "en-GB": "👍 ❤️ 😂 😮 😢 🙏"
+              }
+            },
+            {
+              "value": "work",
+              "label": {
+                "en-GB": "👍 ✅ 👀 🙏 🎉 ❤️"
+              }
+            },
+            {
+              "value": "approval",
+              "label": {
+                "en-GB": "👍 👎 ✅ ❌ 👀"
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "choices": []

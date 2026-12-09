@@ -133,6 +133,7 @@ func (a *API) Handler() http.Handler {
 	h("PUT /api/posts/{id}/like", a.like)
 	h("PUT /api/posts/{id}/reactions/{emoji}", a.reactToPost)
 	h("DELETE /api/posts/{id}/reactions/{emoji}", a.reactToPost)
+	h("GET /api/me/reactions", a.favouriteReactions)
 	h("PUT /api/messages/{id}/reactions/{emoji}", a.reactToMessage)
 	h("DELETE /api/messages/{id}/reactions/{emoji}", a.reactToMessage)
 
@@ -339,6 +340,8 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, c *caller) {
 			"edit":       c.user.Abilities.Edit,
 			"editWindow": c.user.Abilities.EditWindowSeconds(),
 			"gifs":       a.giphyKey != "",
+			// The emoji they may react with, or null for any.
+			"reactions": c.user.Abilities.Reactions(),
 		},
 	})
 }
