@@ -279,6 +279,9 @@ export const api = {
   setPrivacy: (change: Partial<Omit<Privacy, 'personal'>>) => call<Privacy>('PUT', '/me/privacy', change),
   presence: (ids: string[]) => call<Presence[]>('GET', `/presence${q({ ids: ids.join(',') })}`),
   setAway: (away: boolean) => call<void>('POST', '/me/presence', { away }),
+  pushKey: () => call<{ publicKey: string }>('GET', '/push'),
+  subscribePush: (subscription: PushSubscriptionJSON) => call<void>('POST', '/push/subscriptions', subscription),
+  unsubscribePush: (endpoint: string) => call<void>('DELETE', '/push/subscriptions', { endpoint }),
   nicknames: () => call<{ userId: string; nickname: string }[]>('GET', '/nicknames'),
   setNickname: (id: string, nickname: string) => call<{ userId: string; nickname: string }>('PUT', `/nicknames/${id}`, { nickname }),
 

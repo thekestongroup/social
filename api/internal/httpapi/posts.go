@@ -154,6 +154,11 @@ func (a *API) createPost(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
+	snippet := strings.Join(strings.Fields(strings.TrimSpace(title+" "+body)), " ")
+	if r := []rune(snippet); len(r) > 140 {
+		snippet = string(r[:139]) + "…"
+	}
+	a.notifyMentions(c, a.canSeePost(r.Context(), p.MentionIDs, public, c.org.ID), "", snippet, "/posts/"+id, "post-"+id)
 	writeJSON(w, http.StatusCreated, a.linkPost(r.Context(), c.user.ID, p))
 }
 

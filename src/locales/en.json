@@ -473,5 +473,29 @@
     "seen": "Seen",
     "seenBy": "Seen by {names} | Seen by {names} | Seen by {names}",
     "seenByMany": "Seen by {n} people"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "description": "New messages, and when someone mentions you, even when Keston Social is closed.",
+    "label": "Notifications on this device",
+    "helper": "Turned on for each phone, tablet or computer separately. You won’t get them while you’re using Keston Social on any of yours.",
+    "on": "Notifications are on",
+    "off": "Notifications are off",
+    "couldntChange": "Couldn't change notifications",
+    "notAllowed": "Notifications weren’t allowed",
+    "notAllowedDescription": "To get them, allow notifications for Keston Social in your browser or device’s settings.",
+    "unsupported": "This browser can’t show notifications from Keston Social.",
+    "homeScreen": "On an iPhone or iPad, add Keston Social to your home screen first: tap Share, then Add to Home Screen. Then open it from there and turn notifications on here.",
+    "unavailable": "Notifications aren’t available yet.",
+    "blocked": "Notifications are blocked for Keston Social. Allow them in your browser or device’s settings, then come back here.",
+    "words": {
+      "from": "{name}: {text}",
+      "mentioned": "{name} mentioned you",
+      "mentionedIn": "{name} mentioned you in {where}",
+      "picture": "Sent a picture",
+      "video": "Sent a video",
+      "voice": "Sent a voice message",
+      "gif": "Sent a GIF"
+    }
   }
 }

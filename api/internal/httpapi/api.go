@@ -20,6 +20,7 @@ import (
 	"github.com/thekestongroup/social/api/internal/appsettings"
 	"github.com/thekestongroup/social/api/internal/live"
 	"github.com/thekestongroup/social/api/internal/media"
+	"github.com/thekestongroup/social/api/internal/push"
 	"github.com/thekestongroup/social/api/internal/store"
 )
 
@@ -36,6 +37,7 @@ type API struct {
 
 	// Called when a video's waiting to be processed (starts the worker job).
 	processing func()
+	push       *push.Sender
 
 	mu   sync.Mutex
 	seen map[string]time.Time // when each person's profile was last refreshed
@@ -51,12 +53,14 @@ type Options struct {
 	GiphyKey string
 	// Processing: called when a video's waiting to be processed. Optional.
 	Processing func()
+	// Push: sends notifications. Nil: none.
+	Push *push.Sender
 }
 
 func New(o Options) *API {
 	a := &API{st: o.Store, hub: o.Hub, files: o.Files, signer: o.Signer, verifier: o.Verifier,
 		idURL: strings.TrimRight(o.IDURL, "/"), giphyKey: o.GiphyKey, client: &http.Client{Timeout: 10 * time.Second},
-		seen: map[string]time.Time{}, processing: o.Processing}
+		seen: map[string]time.Time{}, processing: o.Processing, push: o.Push}
 	if a.processing == nil {
 		a.processing = func() {}
 	}
@@ -74,6 +78,9 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/me/privacy", a.privacy)
 	h("PUT /api/me/privacy", a.setPrivacy)
 	h("POST /api/me/presence", a.setPresence)
+	h("GET /api/push", a.pushKey)
+	h("POST /api/push/subscriptions", a.subscribePush)
+	h("DELETE /api/push/subscriptions", a.unsubscribePush)
 	h("GET /api/presence", a.presence)
 	h("GET /api/nicknames", a.nicknames)
 	h("PUT /api/nicknames/{id}", a.setNickname)

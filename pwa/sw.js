@@ -14,6 +14,7 @@ const VERSION = __VERSION__
 const FILES = __FILES__
 const CACHE = `${NAME}-${VERSION}`
 const CONFIG = `${NAME}-config`
+const WORDS = `${NAME}-words`
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -25,7 +26,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(`${NAME}-`) && k !== CACHE && k !== CONFIG).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(`${NAME}-`) && k !== CACHE && k !== CONFIG && k !== WORDS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })
@@ -67,3 +68,82 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.open(CACHE).then((c) => c.match(url.pathname)).then((r) => r || fetch(req)))
   }
 })
+
+// ── Notifications (Web Push) ────────────────────────────────────────────
+// The server sends {kind, from, where, text, attachment, title, body, url,
+// tag} (api/internal/push). Shown in the app's language: the app sends its
+// words ('words') when notifications are turned on and each time it opens;
+// until then, the server's English.
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'words') {
+    event.waitUntil(
+      caches.open(WORDS).then((c) => c.put('/words', new Response(JSON.stringify(event.data.words), { headers: { 'Content-Type': 'application/json' } }))),
+    )
+  }
+})
+
+function fill(s, values) {
+  return s.replace(/\{(\w+)\}/g, (_, k) => values[k] ?? '')
+}
+
+async function words() {
+  try {
+    const r = await caches.open(WORDS).then((c) => c.match('/words'))
+    return r ? await r.json() : null
+  } catch {
+    return null
+  }
+}
+
+async function show(n) {
+  const w = await words()
+  let title = n.title
+  let body = n.body
+  if (w) {
+    const text = n.text || (w.attachments && w.attachments[n.attachment]) || n.body
+    if (n.kind === 'message') {
+      title = n.where || n.from
+      body = n.where ? fill(w.from, { name: n.from, text }) : text
+    } else if (n.kind === 'mention') {
+      title = n.where ? fill(w.mentionedIn, { name: n.from, where: n.where }) : fill(w.mentioned, { name: n.from })
+      body = text
+    }
+  }
+  await self.registration.showNotification(title, {
+    body,
+    tag: n.tag,
+    renotify: true,
+    icon: '/icons/icon-192.png',
+    data: { url: n.url },
+  })
+}
+
+self.addEventListener('push', (event) => {
+  let n
+  try {
+    n = event.data.json()
+  } catch {
+    return
+  }
+  event.waitUntil(show(n))
+})
+
+// Tapping one: the app, at the chat (or post, or channel). An open window
+// goes there; otherwise a new one opens.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const url = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
+      for (const c of list) {
+        if (new URL(c.url).origin === self.location.origin) {
+          await c.focus()
+          return c.navigate ? c.navigate(url).catch(() => c.postMessage({ type: 'open', url })) : c.postMessage({ type: 'open', url })
+        }
+      }
+      return self.clients.openWindow(url)
+    }),
+  )
+})
+

@@ -6,17 +6,19 @@ import { installed, offerInstall } from '../lib/install'
 import { CircleUserRound, Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
 import { AppShell, Button, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '../lib/api'
 import { idUrl, loginHintFor, signOut, switchUser } from '../lib/auth'
 import { loadFavouriteGifs } from '../lib/gifs'
 import { loadNicknames } from '../lib/nicknames'
 import { onLive } from '../lib/live'
 import { startPresence } from '../lib/presence'
+import { startNotifications } from '../lib/notifications'
 import { chats, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+const router = useRouter()
 
 const route = useRoute()
 const error = ref<string>()
@@ -118,6 +120,18 @@ onMounted(async () => {
   loadNicknames().catch(() => undefined)
   // Online, away, last seen (yours, to others; and theirs).
   startPresence()
+  // Notifications on this device: kept current, shown in the app's language.
+  void startNotifications(router, {
+    from: t('notifications.words.from'),
+    mentioned: t('notifications.words.mentioned'),
+    mentionedIn: t('notifications.words.mentionedIn'),
+    attachments: {
+      picture: t('notifications.words.picture'),
+      video: t('notifications.words.video'),
+      voice: t('notifications.words.voice'),
+      gif: t('notifications.words.gif'),
+    },
+  })
   // Chats and servers change elsewhere: keep the lists current (a burst of
   // events is one refresh).
   stop = onLive((e) => {
