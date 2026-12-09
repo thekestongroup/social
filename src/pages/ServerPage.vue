@@ -286,7 +286,7 @@ const serverMenu = computed(() => {
 
 <template>
   <AsyncState :loading="loading" :error="error" retryable class="p-6" @retry="load">
-    <div v-if="server" class="flex h-[calc(100dvh-4rem)] min-h-0 w-full">
+    <div v-if="server" class="flex h-[calc(100dvh-3rem)] min-h-0 w-full">
       <aside class="flex w-56 shrink-0 flex-col border-r border-ink/10 max-md:hidden" :aria-label="t('server.channels')">
         <div class="flex items-start justify-between gap-2 p-4">
           <h1 tabindex="-1" class="min-w-0 truncate text-lg font-bold outline-none">{{ server.name }}</h1>
@@ -347,6 +347,7 @@ const serverMenu = computed(() => {
             v-else
             :messages="messages"
             :moderator="admin"
+            :link="`/servers/${server.id}/${current?.id ?? ''}`"
             :has-more="hasMore"
             :loading-more="loadingMore"
             @older="older"
