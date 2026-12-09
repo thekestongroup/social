@@ -119,6 +119,17 @@ export interface Message {
   mentions?: User[]
   /** Emoji reactions, as the viewer sees them. */
   reactions?: Reaction[]
+  /** Voice messages: how much people have heard (yours, and others' where read receipts allow). */
+  listens?: Listen[]
+}
+
+/** How much of a voice message someone has heard: [start, end] parts in seconds. */
+export interface Listen {
+  mediaId: string
+  userId: string
+  ranges: Array<[number, number]>
+  position: number
+  updatedAt: string
 }
 
 export interface Chat {
@@ -317,6 +328,9 @@ export const api = {
   joinServer: (id: string) => call<Server>('POST', `/servers/${id}/join`),
   reactToMessage: (id: string, emoji: string, on: boolean) =>
     call<Reaction[]>(on ? 'PUT' : 'DELETE', `/messages/${id}/reactions/${encodeURIComponent(emoji)}`),
+  /** Save what you've heard of a voice message, and tell the others where you are. */
+  listen: (id: string, mediaId: string, body: { ranges: Array<[number, number]>; position: number; playing: boolean; rate: number }) =>
+    call<{ ranges: Array<[number, number]> }>('PUT', `/messages/${id}/listens/${mediaId}`, body),
   /** The emoji they react with most, most first. */
   favouriteReactions: () => call<string[]>('GET', '/me/reactions'),
   reactToPost: (id: string, emoji: string, on: boolean) =>

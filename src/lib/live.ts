@@ -6,7 +6,7 @@ import { currentUser } from './auth'
  * and when the token is renewed (the server ends the stream when it runs out).
  */
 export interface LiveEvent {
-  type: 'message' | 'chat' | 'server' | 'typing' | 'presence' | 'read'
+  type: 'message' | 'chat' | 'server' | 'typing' | 'presence' | 'read' | 'listen'
   chatId?: string
   serverId?: string
   channelId?: string
@@ -14,6 +14,12 @@ export interface LiveEvent {
   /** Typing: who. Presence: whose status changed. Read: who read the chat. */
   userId?: string
   userName?: string
+  /** Listen: someone's listening to a voice message (messageId, mediaId). */
+  mediaId?: string
+  ranges?: Array<[number, number]>
+  position?: number
+  playing?: boolean
+  rate?: number
 }
 
 type Listener = (e: LiveEvent) => void

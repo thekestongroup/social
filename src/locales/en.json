@@ -171,7 +171,9 @@
     "video": "Video",
     "showPicture": "Show picture",
     "showGif": "Show GIF",
-    "playVideo": "Load video"
+    "playVideo": "Load video",
+    "voiceFrom": "Voice message from {name}",
+    "listening": "{name} is listening"
   },
   "home": {
     "posted": "Posted",

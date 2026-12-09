@@ -7,16 +7,23 @@
 import { ImageIcon, Play } from '@lucide/vue'
 import { Button, Picture } from '@thekestongroup/ui'
 import { computed, reactive } from 'vue'
-import type { Attachment } from '../lib/api'
+import type { Attachment, Message } from '../lib/api'
 import { loadMedia } from '../lib/dataSaver'
 import { gifOf } from '../lib/gifs'
 import GifStar from './GifStar.vue'
 import VideoPlayer from './VideoPlayer.vue'
+import VoiceMessage from './VoiceMessage.vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ items: Attachment[]; compact?: boolean }>()
+const props = defineProps<{
+  items: Attachment[]
+  compact?: boolean
+  /** In a chat or channel: the message (voice messages remember what you've heard). */
+  message?: Message
+  group?: boolean
+}>()
 const pictures = computed(() => props.items.filter((a) => a.kind === 'image' || a.kind === 'gif'))
 const media = computed(() => props.items.filter((a) => a.kind === 'voice' || a.kind === 'video'))
 
@@ -114,7 +121,13 @@ const sizes = computed(() =>
       </div>
     </div>
     <template v-for="(a, i) in media" :key="`m${i}`">
-      <audio v-if="a.kind === 'voice'" :src="a.url" controls :preload="loadMedia ? 'metadata' : 'none'" class="w-full max-w-sm" :aria-label="t('attachments.voice')" />
+      <VoiceMessage
+        v-if="a.kind === 'voice' && a.url"
+        :voice="a"
+        :message="message"
+        :group="group"
+        :preload="loadMedia ? 'metadata' : 'none'"
+      />
       <VideoPlayer
         v-else-if="showing(a)"
         :video="a"

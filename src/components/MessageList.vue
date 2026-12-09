@@ -239,7 +239,7 @@ function startsGroup(i: number) {
         </form>
         <template v-else>
           <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
-          <Attachments :items="m.attachments" compact />
+          <Attachments :items="m.attachments" :message="m" :group="group || !!m.channelId" compact />
           <Reactions
             v-if="m.reactions?.length"
             :ref="(el) => setReactions(m.id, el)"
