@@ -14,7 +14,7 @@ import { loadNicknames } from '../lib/nicknames'
 import { onLive } from '../lib/live'
 import { startPresence } from '../lib/presence'
 import { startNotifications } from '../lib/notifications'
-import { chats, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
+import { chats, chatsLoaded, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -25,6 +25,17 @@ const error = ref<string>()
 const active = (to: string, exact = true) => (exact ? route.path === to : route.path === to || route.path.startsWith(`${to}/`))
 
 const unread = computed(() => chats.value.reduce((n, c) => n + c.unread, 0))
+
+// The number on the app's icon (home screen apps; notifications set it too
+// while the app's closed).
+watch(
+  [unread, chatsLoaded],
+  ([n, loaded]) => {
+    if (!loaded || !('setAppBadge' in navigator)) return
+    void (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => undefined)
+  },
+  { immediate: true },
+)
 
 // The tab's title, with how many unread messages there are: "(1) Messages – Keston Social".
 watch(

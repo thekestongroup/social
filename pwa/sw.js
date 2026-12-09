@@ -71,7 +71,8 @@ self.addEventListener('fetch', (event) => {
 
 // ── Notifications (Web Push) ────────────────────────────────────────────
 // The server sends {kind, from, where, text, attachment, title, body, url,
-// tag} (api/internal/push). Shown in the app's language: the app sends its
+// tag, badge} (api/internal/push); badge: their unread messages, shown as
+// the number on the app's icon where the device can (home screen apps). Shown in the app's language: the app sends its
 // words ('words') when notifications are turned on and each time it opens;
 // until then, the server's English.
 
@@ -109,6 +110,9 @@ async function show(n) {
       title = n.where ? fill(w.mentionedIn, { name: n.from, where: n.where }) : fill(w.mentioned, { name: n.from })
       body = text
     }
+  }
+  if (typeof n.badge === 'number' && self.navigator.setAppBadge) {
+    await (n.badge ? self.navigator.setAppBadge(n.badge) : self.navigator.clearAppBadge()).catch(() => undefined)
   }
   await self.registration.showNotification(title, {
     body,
