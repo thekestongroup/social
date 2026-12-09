@@ -466,6 +466,7 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	}
 	if ids, err := a.st.ChatMemberIDs(r.Context(), id); err == nil {
 		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ChatID: id, MessageID: m.ID})
+		a.notifyChat(r.Context(), c, id, m, ids)
 	}
 	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }
@@ -947,6 +948,9 @@ func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *call
 	}
 	if ids, err := a.st.ServerMemberIDs(r.Context(), s.ID); err == nil {
 		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ServerID: s.ID, ChannelID: ch.ID, MessageID: m.ID})
+		// Those it mentions who are in the server (who can read it).
+		text, att := preview(m)
+		a.notifyMentions(c, intersect(m.MentionIDs, ids), s.Name+" #"+ch.Name, englishText(text, att), "/servers/"+s.ID+"/"+ch.ID, "channel-"+ch.ID)
 	}
 	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }

@@ -37,6 +37,12 @@ type Config struct {
 	// started when a video's uploaded. Blank: none (serve does it, or a
 	// separate "keston-social worker").
 	WorkerJob string
+	// Notifications (Web Push): Social's VAPID keys (base64url, as
+	// "web-push generate-vapid-keys" makes them), and who they're from (an
+	// https: or mailto: address). No keys: no notifications.
+	VAPIDPublic  string
+	VAPIDPrivate string
+	VAPIDSubject string
 }
 
 func Load() (*Config, error) {
@@ -52,6 +58,9 @@ func Load() (*Config, error) {
 		WebDir:        env("KESTON_SOCIAL_WEB_DIR", "/srv"),
 		Worker:        env("KESTON_SOCIAL_WORKER", "on"),
 		WorkerJob:     os.Getenv("KESTON_SOCIAL_WORKER_JOB"),
+		VAPIDPublic:   os.Getenv("KESTON_SOCIAL_VAPID_PUBLIC_KEY"),
+		VAPIDPrivate:  os.Getenv("KESTON_SOCIAL_VAPID_PRIVATE_KEY"),
+		VAPIDSubject:  env("KESTON_SOCIAL_VAPID_SUBJECT", "https://social.keston.co"),
 	}
 	if c.IDInternalURL == "" {
 		c.IDInternalURL = c.IDURL

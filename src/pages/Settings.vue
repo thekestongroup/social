@@ -3,6 +3,7 @@
 // - Privacy: who may @mention you, who sees when you're online and last
 //   seen, and read receipts (personal accounts; in an organisation, it
 //   decides, and you see what it chose).
+// - Notifications: on or off for this device.
 // - On this device: when pictures and videos load.
 // - Your account: your name, username and picture are your Keston account's,
 //   the same in every Keston app, so they're changed in Keston ID.
@@ -14,6 +15,7 @@ import { api, type Privacy } from '../lib/api'
 import { idUrl } from '../lib/auth'
 import { mediaLoading, setMediaLoading, type MediaLoading } from '../lib/dataSaver'
 import { me } from '../lib/session'
+import { checkNotifications, disableNotifications, enableNotifications, notificationState } from '../lib/notifications'
 
 const { t } = useI18n()
 const { notify } = useNotifications()
@@ -75,6 +77,31 @@ function pickMedia(v: unknown) {
   setMediaLoading(v as MediaLoading)
   notify({ type: 'success', title: t('settings.saved') })
 }
+// Notifications: on or off for this device (asks permission when turned on).
+onMounted(() => void checkNotifications())
+const switching = ref(false)
+async function toggleNotifications(on: boolean) {
+  switching.value = true
+  try {
+    if (!on) {
+      await disableNotifications()
+      notify({ type: 'success', title: t('notifications.off') })
+    } else if (await enableNotifications()) {
+      notify({ type: 'success', title: t('notifications.on') })
+    } else {
+      notify({ type: 'error', title: t('notifications.notAllowed'), description: t('notifications.notAllowedDescription') })
+    }
+  } catch (e) {
+    notify({ type: 'error', title: t('notifications.couldntChange'), description: e instanceof Error ? e.message : String(e) })
+    void checkNotifications()
+  } finally {
+    switching.value = false
+  }
+}
+const notificationsNote = computed(() =>
+  ['unsupported', 'homeScreen', 'unavailable', 'blocked'].includes(notificationState.value) ? t(`notifications.${notificationState.value}`) : undefined,
+)
+
 const accountUrl = computed(() => `${idUrl()}/account`)
 </script>
 
@@ -119,6 +146,18 @@ const accountUrl = computed(() => `${idUrl()}/account`)
           </SettingsRow>
         </div>
       </AsyncState>
+    </Card>
+
+    <Card :title="t('notifications.title')" :description="t('notifications.description')">
+      <SettingsRow :label="t('notifications.label')" :description="notificationsNote ?? t('notifications.helper')">
+        <Switch
+          :model-value="notificationState === 'on'"
+          :label="t('notifications.label')"
+          hide-label
+          :disabled="!!notificationsNote || switching"
+          @update:model-value="(v: boolean) => toggleNotifications(v)"
+        />
+      </SettingsRow>
     </Card>
 
     <Card :title="t('settings.thisDevice')" :description="t('settings.thisDeviceDescription')">

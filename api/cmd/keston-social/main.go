@@ -28,6 +28,7 @@ import (
 	"github.com/thekestongroup/social/api/internal/httpapi"
 	"github.com/thekestongroup/social/api/internal/live"
 	"github.com/thekestongroup/social/api/internal/media"
+	"github.com/thekestongroup/social/api/internal/push"
 	"github.com/thekestongroup/social/api/internal/store"
 	"github.com/thekestongroup/social/api/internal/web"
 	"github.com/thekestongroup/social/api/internal/worker"
@@ -111,10 +112,17 @@ func serve(cfg *config.Config) {
 		processing = job.Start
 	}
 
+	// Notifications, with Social's VAPID keys.
+	sender := push.New(st, cfg.VAPIDPublic, cfg.VAPIDPrivate, cfg.VAPIDSubject)
+	if sender == nil {
+		slog.Warn("KESTON_SOCIAL_VAPID_PUBLIC_KEY and KESTON_SOCIAL_VAPID_PRIVATE_KEY aren't set: no notifications")
+	}
+
 	api := httpapi.New(httpapi.Options{
 		Store: st, Hub: hub, Files: files, Signer: media.Signer{Key: key},
 		Verifier: auth.NewVerifier(cfg.IDURL, cfg.ClientID, auth.NewRemoteKeys(cfg.IDInternalURL)),
 		IDURL:    cfg.IDInternalURL, GiphyKey: cfg.GiphyKey, Processing: processing,
+		Push: sender,
 	}).Handler()
 	app := web.Handler(cfg.WebDir, cfg.IDURL)
 
