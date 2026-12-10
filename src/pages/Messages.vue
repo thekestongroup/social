@@ -2,7 +2,7 @@
 // Messages: your chats (one-to-one and groups) on the left, the open one on
 // the right. New messages arrive live.
 import { ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
-import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, useNotifications } from '@thekestongroup/ui'
+import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
@@ -239,10 +239,10 @@ function preview(c: Chat) {
           @changed="upsert"
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
         />
-        <div class="border-t border-ink/10 p-3">
+        <div class="border-t border-ink/10 px-3 pt-3 pb-1">
           <Composer :key="id" :draft-key="`chat:${id}`" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
-            <template #above><p class="h-4 truncate text-xs text-ink/65" aria-live="polite">{{ typing.label.value }}</p></template>
           </Composer>
+          <TypingIndicator :names="typing.names.value" class="px-1 pt-1" />
         </div>
       </template>
       <div v-else class="flex flex-1 items-center justify-center p-6">

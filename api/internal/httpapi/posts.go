@@ -300,6 +300,9 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 	if kind == "image" {
 		a.makePlaceholder(m)
 	}
+	if kind == "voice" {
+		a.makeWaveform(m)
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": m.ID, "kind": kind, "contentType": ct, "url": a.signer.URL(m.ID),
 		"width": m.Width, "height": m.Height})
 }

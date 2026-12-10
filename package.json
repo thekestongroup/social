@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.77.0",
-    "@thekestongroup/ui": "^0.28.0",
+    "@thekestongroup/ui": "^0.30.0",
     "hls.js": "^1.7.4",
     "oidc-client-ts": "^3.5.0",
     "vue": "^3.5.46",

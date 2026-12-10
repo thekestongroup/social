@@ -56,6 +56,8 @@ export interface Organisation {
 export interface Me {
   user: User
   organisation: Organisation
+  /** They said "No, don't ask me again" to turning notifications on. */
+  noNotificationPrompt?: boolean
   /**
    * What they can do, from their organisation's settings (Keston Admin →
    * Apps → Keston Social). editWindow: seconds after sending that a message
@@ -81,6 +83,8 @@ export interface Attachment {
   mediaId?: string
   contentType?: string
   duration?: number
+  /** A voice message's loudness, levels from 0 to 1, for its waveform (made by the server). */
+  waveform?: number[]
   /** The file (a signed link), or the GIF. */
   url?: string
   preview?: string
@@ -298,6 +302,8 @@ export const api = {
   follow: (id: string, on: boolean) => call<Person['follows']>('PUT', `/people/${id}/follow`, { on }),
   privacy: () => call<Privacy>('GET', '/me/privacy'),
   setPrivacy: (change: Partial<Omit<Privacy, 'personal'>>) => call<Privacy>('PUT', '/me/privacy', change),
+  /** ask: false is "No, don't ask me again" to turning notifications on, on every device. */
+  setNotificationPrompt: (ask: boolean) => call<void>('PUT', '/me/notification-prompt', { ask }),
   presence: (ids: string[]) => call<Presence[]>('GET', `/presence${q({ ids: ids.join(',') })}`),
   /** This device is in use (every 25 seconds while it is). */
   inUse: () => call<void>('POST', '/me/presence', { away: false }),

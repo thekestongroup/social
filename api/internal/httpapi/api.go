@@ -77,6 +77,7 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/me", a.me)
 	h("GET /api/me/privacy", a.privacy)
 	h("PUT /api/me/privacy", a.setPrivacy)
+	h("PUT /api/me/notification-prompt", a.setNotificationPrompt)
 	h("POST /api/me/presence", a.setPresence)
 	h("GET /api/push", a.pushKey)
 	h("POST /api/push/subscriptions", a.subscribePush)
@@ -328,10 +329,17 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, c *caller) {
 	// your organisation shows colleagues.
 	self := *c.user
 	self.ShownEmail = self.Email
+	noPrompt, err := a.st.NoNotificationPrompt(r.Context(), c.user.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"giphy":        giphy,
-		"user":         &self,
-		"organisation": c.org,
+		"giphy": giphy,
+		// They said "No, don't ask me again" to turning notifications on.
+		"noNotificationPrompt": noPrompt,
+		"user":                 &self,
+		"organisation":         c.org,
 		// What they can do here, from their organisation's settings (Keston
 		// Admin → Apps → Keston Social). editWindow: seconds after sending
 		// a message it can be edited; 0 is any time.
@@ -523,4 +531,20 @@ func limit(r *http.Request, def, max int) int {
 		return def
 	}
 	return min(n, max)
+}
+
+// PUT /api/me/notification-prompt {ask: false}: "No, don't ask me again" to
+// turning notifications on, on every device ({ask: true} undoes it).
+func (a *API) setNotificationPrompt(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		Ask bool `json:"ask"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := a.st.SetNoNotificationPrompt(r.Context(), c.user.ID, !in.Ask); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
