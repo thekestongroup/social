@@ -125,6 +125,21 @@ export interface Message {
   reactions?: Reaction[]
   /** Voice messages: how much people have heard (yours, and others' where read receipts allow). */
   listens?: Listen[]
+  /** The message it replies to, as a quote. */
+  replyTo?: { id: string; authorId?: string; authorName?: string; body: string; attachments?: boolean; deleted?: boolean }
+}
+
+/** Something on the bell: new messages in a chat, a mention, a reply, a reaction to your message. */
+export interface SocialNotification {
+  id: string
+  kind: 'message' | 'mention' | 'reply' | 'reaction'
+  tag: string
+  /** What your devices were sent: who, where, the text, the emoji, where it goes. */
+  data: { from: string; where?: string; text?: string; attachment?: string; emoji?: string; url: string; icon?: string }
+  /** New messages: how many since you last looked. */
+  count: number
+  createdAt: string
+  readAt?: string
 }
 
 /** How much of a voice message someone has heard: [start, end] parts in seconds. */
@@ -320,7 +335,10 @@ export const api = {
   addToChat: (id: string, userIds: string[]) => call<Chat>('POST', `/chats/${id}/members`, { userIds }),
   leaveChat: (id: string) => call<void>('DELETE', `/chats/${id}/members/me`),
   chatMessages: (id: string, before?: string) => call<Message[]>('GET', `/chats/${id}/messages${q({ before })}`),
-  sendToChat: (id: string, body: string, attachments: Attachment[]) => call<Message>('POST', `/chats/${id}/messages`, { body, attachments }),
+  sendToChat: (id: string, body: string, attachments: Attachment[], replyTo?: string) => call<Message>('POST', `/chats/${id}/messages`, { body, attachments, replyTo }),
+  notifications: () => call<SocialNotification[]>('GET', '/notifications'),
+  readNotifications: () => call<void>('POST', '/notifications/read'),
+  clearNotifications: () => call<void>('DELETE', '/notifications'),
   readChat: (id: string) => call<void>('POST', `/chats/${id}/read`),
   chatTyping: (id: string) => call<void>('POST', `/chats/${id}/typing`),
   channelTyping: (id: string) => call<void>('POST', `/channels/${id}/typing`),
@@ -353,7 +371,7 @@ export const api = {
   renameChannel: (id: string, name: string) => call<void>('PATCH', `/channels/${id}`, { name }),
   deleteChannel: (id: string) => call<void>('DELETE', `/channels/${id}`),
   channelMessages: (id: string, before?: string) => call<Message[]>('GET', `/channels/${id}/messages${q({ before })}`),
-  sendToChannel: (id: string, body: string, attachments: Attachment[]) => call<Message>('POST', `/channels/${id}/messages`, { body, attachments }),
+  sendToChannel: (id: string, body: string, attachments: Attachment[], replyTo?: string) => call<Message>('POST', `/channels/${id}/messages`, { body, attachments, replyTo }),
 
   message: (id: string) => call<Message>('GET', `/messages/${id}`),
   editMessage: (id: string, body: string) => call<Message>('PATCH', `/messages/${id}`, { body }),

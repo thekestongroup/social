@@ -4,9 +4,10 @@
 import { current as newest } from '../lib/profiles'
 import { ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
 import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
+import ReplyBar from '../components/ReplyBar.vue'
 import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
 import PresenceDot from '../components/PresenceDot.vue'
@@ -83,9 +84,19 @@ async function older() {
   }
 }
 
+// Replying to a message: the bar above the box, sent with the next message.
+const replying = ref<Message>()
+const box = ref<HTMLElement>()
+function reply(m: Message) {
+  replying.value = m
+  nextTick(() => box.value?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus())
+}
+watch(() => props.id, () => (replying.value = undefined))
+
 async function send(body: string, attachments: Attachment[]) {
   if (!props.id) return
-  const m = await api.sendToChat(props.id, body, attachments)
+  const m = await api.sendToChat(props.id, body, attachments, replying.value?.id)
+  replying.value = undefined
   upsert(m)
 }
 
@@ -259,10 +270,12 @@ function preview(c: Chat) {
           @older="older"
           @changed="upsert"
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
+          @reply="reply"
         />
-        <div class="border-t border-ink/10 px-3 pt-1 pb-1">
+        <div ref="box" class="border-t border-ink/10 px-3 pt-1 pb-1">
           <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
           <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
+          <ReplyBar v-if="replying" :message="replying" @cancel="replying = undefined" />
           <Composer :key="id" :draft-key="`chat:${id}`" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
           </Composer>
         </div>

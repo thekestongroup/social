@@ -127,6 +127,12 @@ async function show(n) {
     } else if (n.kind === 'mention') {
       title = n.where ? fill(w.mentionedIn, { name: n.from, where: n.where }) : fill(w.mentioned, { name: n.from })
       body = text
+    } else if (n.kind === 'reply' && w.repliedIn) {
+      title = fill(w.repliedIn, { name: n.from, where: n.where })
+      body = text
+    } else if (n.kind === 'reaction' && w.reacted) {
+      title = fill(w.reacted, { name: n.from, emoji: n.emoji })
+      body = text
     }
   }
   if (typeof n.badge === 'number' && self.navigator.setAppBadge) {

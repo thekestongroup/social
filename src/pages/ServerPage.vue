@@ -4,9 +4,10 @@
 import { current as newest } from '../lib/profiles'
 import { Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
 import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
+import ReplyBar from '../components/ReplyBar.vue'
 import JoinAccess from '../components/JoinAccess.vue'
 import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
@@ -80,8 +81,20 @@ function upsert(m: Message) {
   else messages.value = [...messages.value, m]
 }
 
+// Replying to a message: the bar above the box, sent with the next message.
+const replying = ref<Message>()
+const box = ref<HTMLElement>()
+function reply(m: Message) {
+  replying.value = m
+  nextTick(() => box.value?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus())
+}
+watch(() => current.value?.id, () => (replying.value = undefined))
+
 async function send(body: string, attachments: Attachment[]) {
-  if (current.value) upsert(await api.sendToChannel(current.value.id, body, attachments))
+  if (!current.value) return
+  const m = await api.sendToChannel(current.value.id, body, attachments, replying.value?.id)
+  replying.value = undefined
+  upsert(m)
 }
 
 const typing = useTyping((e) => e.channelId === current.value?.id)
@@ -342,10 +355,12 @@ const serverMenu = computed(() => {
             @older="older"
             @changed="upsert"
             @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
+          @reply="reply"
           />
-          <div class="border-t border-ink/10 px-3 pt-1 pb-1">
+          <div ref="box" class="border-t border-ink/10 px-3 pt-1 pb-1">
             <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
             <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
+            <ReplyBar v-if="replying" :message="replying" @cancel="replying = undefined" />
             <Composer :key="current?.id" :draft-key="current ? `channel:${current.id}` : undefined" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
             </Composer>
           </div>

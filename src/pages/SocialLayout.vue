@@ -5,10 +5,10 @@ import InstallApp from '../components/InstallApp.vue'
 import NotificationPrompt from '../components/NotificationPrompt.vue'
 import { installed, offerInstall } from '../lib/install'
 import { CircleAlert, WifiOff, CircleUserRound, Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
-import { AppShell, Button, Card, EmptyState, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { AppShell, Button, Card, EmojiText, EmptyState, NotificationPane, Spinner, createNotifications, type AppLauncherApp, type NotificationInput, type Notifications, type SidebarSection } from '@thekestongroup/ui'
+import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { api } from '../lib/api'
+import { api, type SocialNotification } from '../lib/api'
 import { idUrl, loginHintFor, signOut, switchUser } from '../lib/auth'
 import { loadFavouriteGifs } from '../lib/gifs'
 import { loadNicknames } from '../lib/nicknames'
@@ -25,6 +25,63 @@ const router = useRouter()
 const route = useRoute()
 const error = ref<string>()
 const active = (to: string, exact = true) => (exact ? route.path === to : route.path === to || route.path.startsWith(`${to}/`))
+
+// ── The bell: new messages, mentions, replies, reactions to your messages ──
+
+const bell = shallowRef<Notifications>(createNotifications())
+let lastBell = ''
+const attachmentWord = (a?: string) => t(`notifications.words.${a === 'video' || a === 'voice' || a === 'gif' ? a : 'picture'}`)
+function bellItem(n: SocialNotification): NotificationInput {
+  const d = n.data
+  const text = d.text || attachmentWord(d.attachment)
+  let title: string
+  let description = text
+  switch (n.kind) {
+    case 'message':
+      title = d.where || d.from
+      description = `${t('notifications.bell.newMessages', n.count)} · ${d.where ? t('notifications.words.from', { name: d.from, text }) : text}`
+      break
+    case 'mention':
+      title = d.where ? t('notifications.words.mentionedIn', { name: d.from, where: d.where }) : t('notifications.words.mentioned', { name: d.from })
+      break
+    case 'reply':
+      title = d.where ? t('notifications.words.repliedIn', { name: d.from, where: d.where }) : t('notifications.words.replied', { name: d.from })
+      break
+    default:
+      title = t('notifications.words.reacted', { name: d.from, emoji: d.emoji ?? '' })
+  }
+  return {
+    id: n.id,
+    type: 'info',
+    // Emoji in names, messages and reactions drawn like everywhere else.
+    title,
+    description: () => h(EmojiText, { text: description, jumbo: false }),
+    createdAt: new Date(n.createdAt),
+    read: !!n.readAt,
+    action: d.url ? { label: t('notifications.bell.open'), onSelect: () => void router.push(d.url) } : undefined,
+  }
+}
+async function loadBell() {
+  const list = await api.notifications().catch(() => undefined)
+  if (!list) return
+  const ids = list.map((n) => n.id + n.count + (n.readAt ? 'r' : '')).join()
+  if (ids === lastBell) return
+  lastBell = ids
+  bell.value = createNotifications(list.map(bellItem))
+}
+// Opening the bell marks them read; Clear all clears them.
+watch(
+  () => bell.value.paneOpen,
+  (open) => {
+    if (open && bell.value.unreadCount.value > 0) api.readNotifications().catch(() => undefined)
+  },
+)
+watch(
+  () => bell.value.items.length,
+  (n, before) => {
+    if (n === 0 && before > 0) api.clearNotifications().then(() => (lastBell = '')).catch(() => undefined)
+  },
+)
 
 const unread = computed(() => chats.value.reduce((n, c) => n + c.unread, 0))
 
@@ -138,6 +195,8 @@ onMounted(async () => {
     from: t('notifications.words.from'),
     mentioned: t('notifications.words.mentioned'),
     mentionedIn: t('notifications.words.mentionedIn'),
+    repliedIn: t('notifications.words.repliedIn'),
+    reacted: t('notifications.words.reacted'),
     attachments: {
       picture: t('notifications.words.picture'),
       video: t('notifications.words.video'),
@@ -147,7 +206,9 @@ onMounted(async () => {
   })
   // Chats and servers change elsewhere: keep the lists current (a burst of
   // events is one refresh).
+  void loadBell()
   stop = onLive((e) => {
+    if (e.type === 'notification') return void loadBell()
     // Someone's new name or picture (yours too, from another device).
     if (e.type === 'profile' && e.userId) {
       if (e.userId === me.value?.user.id) void loadMe().catch(() => undefined)
@@ -218,6 +279,9 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
     @switch-account="switchUser"
     @log-out="signOut"
   >
+    <template #header-trailing>
+      <NotificationPane :notifications="bell" />
+    </template>
     <RouterView :key="route.params.id as string" />
   </AppShell>
   <InstallApp v-if="offerInstall" v-model:open="installing" />

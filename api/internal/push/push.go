@@ -22,8 +22,10 @@ import (
 // device's language where it can (Kind and the fields), and Title and Body
 // as they are otherwise.
 type Notification struct {
-	// message (in a chat) or mention.
+	// message (in a chat), mention, reply (in a channel) or reaction (to your message).
 	Kind string `json:"kind"`
+	// Reactions: which emoji.
+	Emoji string `json:"emoji,omitempty"`
 	// Who it's from, and the chat's name (groups), the server and channel
 	// (mentions in a channel), or nothing (mentions in a post).
 	From  string `json:"from"`

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -235,29 +236,51 @@ func truncate(s string, n int) string {
 type messageIn struct {
 	Body        string       `json:"body"`
 	Attachments []attachment `json:"attachments"`
+	// The message it replies to (in the same chat or channel), if any.
+	ReplyTo string `json:"replyTo"`
+}
+
+// isUUID: an ID as the database writes them (36 characters, hex and dashes).
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, r := range s {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if r != '-' {
+				return false
+			}
+		} else if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return false
+		}
+	}
+	return true
 }
 
 // readMessage: a message to send, checked.
-func (a *API) readMessage(w http.ResponseWriter, r *http.Request, c *caller) (string, json.RawMessage, bool) {
+func (a *API) readMessage(w http.ResponseWriter, r *http.Request, c *caller) (string, json.RawMessage, string, bool) {
 	var in messageIn
 	if !readJSON(w, r, &in) {
-		return "", nil, false
+		return "", nil, "", false
+	}
+	if !isUUID(in.ReplyTo) {
+		in.ReplyTo = ""
 	}
 	body := strings.TrimSpace(in.Body)
 	if utf8.RuneCountInString(body) > 4000 {
 		invalid(w, "messageTooLong", "Messages can be up to 4,000 characters.")
-		return "", nil, false
+		return "", nil, "", false
 	}
 	att, err := a.checkAttachments(r.Context(), c.user.ID, in.Attachments)
 	if err != nil {
 		invalid(w, keyOf(err), err.Error())
-		return "", nil, false
+		return "", nil, "", false
 	}
 	if body == "" && string(att) == "[]" {
 		invalid(w, "empty", "Write something or attach something.")
-		return "", nil, false
+		return "", nil, "", false
 	}
-	return body, att, true
+	return body, att, in.ReplyTo, true
 }
 
 // ── Chats ───────────────────────────────────────────────────────────────
@@ -475,11 +498,11 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	if !ok {
 		return
 	}
-	body, att, ok := a.readMessage(w, r, c)
+	body, att, replyTo, ok := a.readMessage(w, r, c)
 	if !ok {
 		return
 	}
-	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att, a.mentions(r.Context(), c, body))
+	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att, a.mentions(r.Context(), c, body), replyTo)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -499,6 +522,10 @@ func (a *API) readChat(w http.ResponseWriter, r *http.Request, c *caller) {
 	if err := a.st.MarkChatRead(r.Context(), id, c.user.ID); err != nil {
 		serverError(w, r, err)
 		return
+	}
+	// Its new messages (and reactions in it) on the bell: seen too.
+	if err := a.st.ReadNotifications(r.Context(), c.user.ID, "chat-"+id); err == nil {
+		a.hub.Publish(r.Context(), live.Event{To: []string{c.user.ID}, Type: "notification"})
 	}
 	// Read receipts: tell the others, so "Seen" shows straight away.
 	if c.user.SendsReceipts() {
@@ -957,11 +984,11 @@ func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *call
 	if !ok {
 		return
 	}
-	body, att, ok := a.readMessage(w, r, c)
+	body, att, replyTo, ok := a.readMessage(w, r, c)
 	if !ok {
 		return
 	}
-	m, err := a.st.AddMessage(r.Context(), nil, &ch.ID, c.user.ID, body, att, a.mentions(r.Context(), c, body))
+	m, err := a.st.AddMessage(r.Context(), nil, &ch.ID, c.user.ID, body, att, a.mentions(r.Context(), c, body), replyTo)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -970,7 +997,13 @@ func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *call
 		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ServerID: s.ID, ChannelID: ch.ID, MessageID: m.ID})
 		// Those it mentions who are in the server (who can read it).
 		text, att := preview(m)
-		a.notifyMentions(c, intersect(m.MentionIDs, ids), s.Name+" #"+ch.Name, englishText(text, att), "/servers/"+s.ID+"/"+ch.ID, "channel-"+ch.ID)
+		where, url, tag := s.Name+" #"+ch.Name, "/servers/"+s.ID+"/"+ch.ID, "channel-"+ch.ID
+		mentioned := intersect(m.MentionIDs, ids)
+		a.notifyMentions(c, mentioned, where, englishText(text, att), url, tag)
+		// Whoever wrote the message it replies to (unless it mentions them already).
+		if m.ReplyTo != nil && m.ReplyTo.AuthorID != "" && !slices.Contains(mentioned, m.ReplyTo.AuthorID) && slices.Contains(ids, m.ReplyTo.AuthorID) {
+			a.notifyReply(r.Context(), c, m, m.ReplyTo.AuthorID, where, url, tag)
+		}
 	}
 	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }
