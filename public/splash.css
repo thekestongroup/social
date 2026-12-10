@@ -1,0 +1,10 @@
+/* The start screen in index.html: there from the first paint until the app's
+   ready (src/lib/splash.ts fades it out). Plain CSS, loaded before anything
+   else, as it shows before the app's styles. */
+html:has(#splash) { background: #d9531e; }
+#splash { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; background: #d9531e; transition: opacity 0.3s ease-out; }
+#splash svg { transition: transform 0.3s ease-out; animation: splash-breathe 1.6s ease-in-out 1.5s infinite; }
+#splash.out { opacity: 0; pointer-events: none; }
+#splash.out svg { transform: scale(1.12); animation: none; }
+@keyframes splash-breathe { 50% { transform: scale(0.94); } }
+@media (prefers-reduced-motion: reduce) { #splash, #splash svg { transition: none; animation: none; } }

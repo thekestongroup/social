@@ -10,9 +10,10 @@ import type { Plugin, ResolvedConfig } from 'vite'
 /**
  * Files that needn't be kept up front: maps, .woff (every browser that can
  * install the app uses .woff2), and the emoji pictures (thousands; each is
- * kept the first time it's shown, see sw.js).
+ * kept the first time it's shown, see sw.js), and iOS's start screens
+ * (iOS keeps its own copy when the app's added to the home screen).
  */
-const skip = (f: string) => f.endsWith('.map') || f.endsWith('.woff') || f === 'sw.js' || f.startsWith('emoji/')
+const skip = (f: string) => f.endsWith('.map') || f.endsWith('.woff') || f === 'sw.js' || f.startsWith('emoji/') || f.startsWith('startup/')
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
