@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { api } from './api'
 import { t } from '../i18n'
+import { freshProfiles } from './profiles'
 
 /**
  * Nicknames: what you call people, only for you. They're kept in Keston ID,
@@ -26,5 +27,5 @@ export async function setNickname(userId: string, nickname: string) {
 /** What to call someone: your nickname for them, or their name. */
 export function displayName(u: { id: string; name: string; email?: string } | null | undefined): string {
   if (!u) return t('people.deleted')
-  return nicknames.value[u.id] || u.name || u.email || t('people.someone')
+  return nicknames.value[u.id] || freshProfiles.get(u.id)?.name || u.name || u.email || t('people.someone')
 }

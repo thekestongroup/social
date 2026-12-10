@@ -197,3 +197,16 @@ func (s *Store) SetNoNotificationPrompt(ctx context.Context, userID string, no b
 	_, err := s.DB.Exec(ctx, `UPDATE users SET no_notification_prompt = $2 WHERE id = $1`, userID, no)
 	return err
 }
+
+// SeenBy: who sees userID somewhere (they share a chat or a server with
+// them), and userID: those to tell when their name or picture changes.
+func (s *Store) SeenBy(ctx context.Context, userID string) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `SELECT $1::uuid::text UNION
+		SELECT b.user_id::text FROM chat_members a JOIN chat_members b ON b.chat_id = a.chat_id WHERE a.user_id = $1 UNION
+		SELECT b.user_id::text FROM server_members a JOIN server_members b ON b.server_id = a.server_id WHERE a.user_id = $1
+		LIMIT 10000`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}

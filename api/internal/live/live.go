@@ -19,7 +19,7 @@ const channel = "keston_social"
 // what changed itself, so events stay small.
 type Event struct {
 	To   []string `json:"to"`
-	Type string   `json:"type"` // message, chat, server, typing, presence, read, listen
+	Type string   `json:"type"` // message, chat, server, typing, presence, read, listen, profile
 	// Where: the chat, or the server and channel.
 	ChatID    string `json:"chatId,omitempty"`
 	ServerID  string `json:"serverId,omitempty"`
@@ -27,6 +27,7 @@ type Event struct {
 	MessageID string `json:"messageId,omitempty"`
 	// Typing: who (it's not stored anywhere, so the name comes with it).
 	// Presence: whose online status changed. Read: who read the chat.
+	// Profile: whose name or picture changed.
 	UserID   string `json:"userId,omitempty"`
 	UserName string `json:"userName,omitempty"`
 	// Listen: someone's listening to a voice message (MessageID, MediaID):
