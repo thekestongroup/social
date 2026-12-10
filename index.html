@@ -44,9 +44,19 @@
     <link rel="apple-touch-startup-image" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="/startup/2048x1536.png" />
     <link rel="apple-touch-startup-image" media="(device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/startup/1488x2266.png" />
     <link rel="apple-touch-startup-image" media="(device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="/startup/2266x1488.png" />
-    <!-- The same start screen in the page, there from the first paint until
-         the app's ready (public/splash.css, src/lib/splash.ts). -->
-    <link rel="stylesheet" href="/splash.css" />
+    <!-- The same start screen in the page, there from the very first paint
+         (so inline: nothing else to wait for; the server allows exactly this
+         block, by its hash) until the app's ready (src/lib/splash.ts). -->
+    <style>
+      html:has(#splash:not([hidden])) { background: #d9531e; }
+      #splash { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; background: #d9531e; transition: opacity 0.3s ease-out; }
+      #splash svg { transition: transform 0.3s ease-out; animation: splash-breathe 1.6s ease-in-out 1.5s infinite; }
+      #splash[hidden] { display: none; }
+      #splash.out { opacity: 0; pointer-events: none; }
+      #splash.out svg { transform: scale(1.12); animation: none; }
+      @keyframes splash-breathe { 50% { transform: scale(0.94); } }
+      @media (prefers-reduced-motion: reduce) { #splash, #splash svg { transition: none; animation: none; } }
+    </style>
     <title>Keston Social</title>
   </head>
   <!-- bgcolor: orange from the very first paint, before any CSS has arrived (the app's own styles override it). -->

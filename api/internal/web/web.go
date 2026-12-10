@@ -5,6 +5,8 @@ package web
 
 import (
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -21,7 +24,8 @@ import (
 // app to sign in with ("" lets the app work it out from its own address).
 func Handler(dir, idURL string) http.Handler {
 	config, _ := json.Marshal(map[string]string{"idUrl": strings.TrimRight(idURL, "/"), "apiUrl": ""})
-	policy := csp(idURL)
+	page, _ := os.ReadFile(filepath.Join(dir, "index.html"))
+	policy := csp(idURL, styleHashes(page))
 	return gzipped(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/csp-report" {
 			body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
@@ -79,11 +83,13 @@ func Handler(dir, idURL string) http.Handler {
 }
 
 // csp is the policy for the app's pages: scripts, styles and fonts only from
-// this origin, no plugins, no inline script. The app also talks to Keston ID
+// this origin, no plugins, no inline script. The only inline styles allowed
+// are index.html's own <style> blocks, by their hashes (the start screen,
+// which must draw before any other file has loaded). The app also talks to Keston ID
 // (sign-in, and people's pictures), so its address is allowed for requests and
 // images. Unknown (the app then works it out itself): any https address.
 // Violations are POSTed to /csp-report and logged.
-func csp(idURL string) string {
+func csp(idURL string, styles []string) string {
 	id := "https:"
 	if u, err := url.Parse(idURL); err == nil && u.Scheme != "" && u.Host != "" {
 		id = u.Scheme + "://" + u.Host
@@ -91,9 +97,25 @@ func csp(idURL string) string {
 	// Images from any https address: GIFs (Giphy), and the app launcher's
 	// logos (an organisation's own apps can have theirs anywhere), as Keston
 	// ID's pages allow. Pictures, voice messages and videos come from /media.
-	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; " +
+	style := "'self'"
+	for _, h := range styles {
+		style += " '" + h + "'"
+	}
+	return "default-src 'none'; script-src 'self'; style-src " + style + "; img-src 'self' data: blob: https:; media-src 'self' blob:; " +
 		"font-src 'self' data:; connect-src 'self' " + id + " https://api.giphy.com; manifest-src 'self'; worker-src 'self'; form-action 'self'; " +
 		"base-uri 'none'; object-src 'none'; frame-ancestors 'none'; report-uri /csp-report"
+}
+
+var styleBlock = regexp.MustCompile(`(?s)<style>(.*?)</style>`)
+
+// styleHashes are the CSP hashes ("sha256-…") of a page's <style> blocks.
+func styleHashes(page []byte) []string {
+	var out []string
+	for _, m := range styleBlock.FindAllSubmatch(page, -1) {
+		sum := sha256.Sum256(m[1])
+		out = append(out, "sha256-"+base64.StdEncoding.EncodeToString(sum[:]))
+	}
+	return out
 }
 
 // serveFile sends a file, or says false (nothing sent) when it isn't one.
