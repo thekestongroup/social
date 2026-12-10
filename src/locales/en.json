@@ -333,7 +333,11 @@
     "linkCopied": "Link copied",
     "couldntCopy": "Couldn't copy the link",
     "deleteTitle": "Delete this message?",
-    "deleteDescription": "It's deleted for everyone. This can't be undone."
+    "deleteDescription": "It's deleted for everyone. This can't be undone.",
+    "actions": "Message actions",
+    "from": "Message from {name}",
+    "copyText": "Copy text",
+    "textCopied": "Text copied"
   },
   "server": {
     "couldntAddChannel": "Couldn't add the channel",
