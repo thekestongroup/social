@@ -207,7 +207,35 @@
     "noFollowingPosts": "No posts from people you follow",
     "noPosts": "No posts yet",
     "noFollowingPostsDescription": "Follow people from their profiles to see their posts here.",
-    "noPostsDescription": "Be the first to post something."
+    "noPostsDescription": "Be the first to post something.",
+    "greetings": {
+      "morning": [
+        "Good morning, {name}.",
+        "Morning, {name}!",
+        "Rise and shine, {name}."
+      ],
+      "afternoon": [
+        "Good afternoon, {name}.",
+        "Hope your day's going well, {name}."
+      ],
+      "evening": [
+        "Good evening, {name}.",
+        "Evening, {name}!",
+        "Hope you had a good day, {name}."
+      ],
+      "night": [
+        "Up late, {name}?",
+        "Hey, night owl."
+      ],
+      "anytime": [
+        "Hi {name}!",
+        "Hey {name}!",
+        "Welcome back, {name}."
+      ],
+      "friday": [
+        "Happy Friday, {name}!"
+      ]
+    }
   },
   "posts": {
     "nothingYet": "Nothing here yet",
