@@ -123,25 +123,36 @@ type Profile struct {
 }
 
 // SaveProfile keeps the copy of someone (and their organisation) up to date.
-func (s *Store) SaveProfile(ctx context.Context, p Profile) error {
+// changed: their name, username or picture is different from before (so
+// whoever sees them can be told).
+func (s *Store) SaveProfile(ctx context.Context, p Profile) (changed bool, err error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback(ctx)
+	var name, handle, picture string
+	known := true
+	if err := tx.QueryRow(ctx, `SELECT name, coalesce(handle, ''), coalesce(picture, '') FROM users WHERE id = $1`, p.ID).
+		Scan(&name, &handle, &picture); errors.Is(err, pgx.ErrNoRows) {
+		known = false
+	} else if err != nil {
+		return false, err
+	}
+	changed = known && (name != p.Name || picture != p.Picture || (p.Handle != "" && handle != p.Handle))
 	if _, err := tx.Exec(ctx, `INSERT INTO organisations (id, name, personal) VALUES ($1, $2, $3)
 		ON CONFLICT (id) DO UPDATE SET name = $2, personal = $3`, p.OrganisationID, p.OrganisationName, p.Personal); err != nil {
-		return err
+		return false, err
 	}
 	if err := freeHandle(ctx, tx, p.Handle, p.ID); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO users (id, organisation_id, name, handle, email, picture) VALUES ($1, $2, $3, nullif($4, ''), $5, $6)
 		ON CONFLICT (id) DO UPDATE SET organisation_id = $2, name = $3, handle = coalesce(nullif($4, ''), users.handle), email = $5, picture = $6, seen_at = now()`,
 		p.ID, p.OrganisationID, p.Name, p.Handle, p.Email, p.Picture); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit(ctx)
+	return changed, tx.Commit(ctx)
 }
 
 // freeHandle takes a username off whoever else had it here (they've changed
