@@ -2,8 +2,8 @@
 // Write something and attach pictures, GIFs, voice messages or videos. Files
 // upload as soon as they're picked, so sending is quick. Used for messages
 // (chats and channels) and posts.
-import { ImagePlus, SendHorizontal, Video, X } from '@lucide/vue'
-import { ActionList, Avatar, Button, Card, InputTextArea, Progress, Spinner, useNotifications, type ActionListItem } from '@thekestongroup/ui'
+import { ImagePlus, Keyboard, SendHorizontal, Smile, Video, X } from '@lucide/vue'
+import { ActionList, Avatar, Button, Card, Emoji, emojiNamed, emojiSkin, InputTextArea, loadEmoji, Progress, searchEmoji, Spinner, useNotifications, type ActionListItem, type EmojiInfo } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
 import { displayName } from '../lib/nicknames'
@@ -13,7 +13,9 @@ import { mentionAt } from '../lib/richtext'
 import { videoInfo } from '../lib/videoInfo'
 import { uploadVideo } from '../lib/upload'
 import { avatarOf, me } from '../lib/session'
-import GifPicker from './GifPicker.vue'
+import ExpressionPicker from './ExpressionPicker.vue'
+import ExpressionTabs from './ExpressionTabs.vue'
+import { noteEmoji } from '../lib/emoji'
 import VoiceRecorder from './VoiceRecorder.vue'
 import { useI18n } from 'vue-i18n'
 
@@ -174,6 +176,99 @@ async function submit() {
   }
 }
 
+// ── Emoji: from the picker, at the caret ───────────────────────────────
+function insertEmoji(e: string) {
+  const box = form.value?.querySelector('textarea')
+  const at = box?.selectionStart ?? body.value.length
+  const end = box?.selectionEnd ?? at
+  body.value = body.value.slice(0, at) + e + body.value.slice(end)
+  const pos = at + e.length
+  requestAnimationFrame(() => box?.setSelectionRange(pos, pos))
+}
+
+// ── On a phone: emoji, GIFs and stickers in a panel where the keyboard
+// was, like Discord's app; the smiley swaps to a keyboard to go back. Tap
+// the handle to make it taller.
+const panel = ref(false)
+const tall = ref(false)
+function togglePanel() {
+  const box = form.value?.querySelector('textarea')
+  if (panel.value) {
+    panel.value = false
+    box?.focus()
+    return
+  }
+  box?.blur()
+  tall.value = false
+  panel.value = true
+}
+// Typing again (tapping the box) brings the keyboard back instead.
+function boxFocused() {
+  panel.value = false
+}
+// The panel's delete key: takes off the last character (a whole emoji) before the caret.
+function backspace() {
+  const box = form.value?.querySelector('textarea')
+  const at = box?.selectionStart ?? body.value.length
+  const before = [...new Intl.Segmenter().segment(body.value.slice(0, at))]
+  const last = before.at(-1)
+  if (!last) return
+  const start = at - last.segment.length
+  body.value = body.value.slice(0, start) + body.value.slice(at)
+  requestAnimationFrame(() => box?.setSelectionRange(start, start))
+}
+function panelGif(g: Gif) {
+  panel.value = false
+  addGif(g)
+}
+
+// ── :name: emoji, like Discord: suggestions after ":jo", and a finished
+// ":joy:" turns into 😂 ──────────────────────────────────────────────────
+const skinned = (e: EmojiInfo) => (emojiSkin.value && e.skins ? (e.skins[emojiSkin.value - 1] ?? e.emoji) : e.emoji)
+const emojiMatches = ref<EmojiInfo[]>([])
+let colon: { start: number; query: string } | undefined
+let emojiList: EmojiInfo[] | undefined
+async function findEmoji() {
+  const box = form.value?.querySelector('textarea')
+  const cursor = box?.selectionStart ?? body.value.length
+  const before = body.value.slice(0, cursor)
+  emojiList ??= await loadEmoji()
+  // A finished name: swap it for the emoji.
+  const done = /(^|\s):([a-z0-9_+-]{2,}):$/i.exec(before)
+  const named = done && emojiNamed(done[2]!)
+  if (done && named && box) {
+    const start = cursor - done[2]!.length - 2
+    const e = skinned(named)
+    body.value = body.value.slice(0, start) + e + body.value.slice(cursor)
+    noteEmoji(e)
+    emojiMatches.value = []
+    const pos = start + e.length
+    requestAnimationFrame(() => box.setSelectionRange(pos, pos))
+    return
+  }
+  const m = /(^|\s):([a-z0-9_+-]{2,30})$/i.exec(before)
+  colon = m ? { start: cursor - m[2]!.length - 1, query: m[2]! } : undefined
+  emojiMatches.value = colon ? searchEmoji(emojiList, colon.query, phone.value ? 12 : 8) : []
+  if (emojiMatches.value.length && colon) placeAt(colon.start)
+}
+const emojiItems = computed<ActionListItem[]>(() => emojiMatches.value.map((e) => ({ key: e.emoji, label: `:${e.names[0]}:` })))
+function pickEmoji(item: ActionListItem | undefined) {
+  const e = emojiMatches.value.find((x) => x.emoji === item?.key)
+  const box = form.value?.querySelector('textarea')
+  if (!e || !colon || !box) return
+  const insert = skinned(e)
+  const end = colon.start + 1 + colon.query.length
+  body.value = body.value.slice(0, colon.start) + insert + body.value.slice(end)
+  noteEmoji(insert)
+  emojiMatches.value = []
+  const pos = colon.start + insert.length
+  colon = undefined
+  requestAnimationFrame(() => {
+    box.focus()
+    box.setSelectionRange(pos, pos)
+  })
+}
+
 // ── @mentions: people to pick as you type @… ───────────────────────────
 // Only people you may mention (with a username). Tab or Enter picks the
 // first; ↓ goes into the list; Escape closes it. On a computer they pop up
@@ -186,11 +281,14 @@ const boxWrap = ref<HTMLElement>()
 // there's no room above.
 const place = ref<{ top: number; left: number; above: boolean }>({ top: 0, left: 0, above: true })
 function placeSuggestions() {
+  if (mention) placeAt(mention.start)
+}
+function placeAt(at: number) {
   const box = boxWrap.value?.querySelector('textarea')
-  if (!box || !boxWrap.value || !mention) return
+  if (!box || !boxWrap.value) return
   const wrap = boxWrap.value.getBoundingClientRect()
   const area = box.getBoundingClientRect()
-  const c = caretOffset(box, mention.start)
+  const c = caretOffset(box, at)
   const top = area.top - wrap.top + c.top
   const left = Math.max(0, Math.min(area.left - wrap.left + c.left, wrap.width - 256))
   const above = area.top + c.top > 280
@@ -240,15 +338,18 @@ function pickMention(item: ActionListItem | undefined) {
 }
 
 function keydown(e: KeyboardEvent) {
-  if (suggestions.value.length && !e.isComposing) {
+  const open = suggestions.value.length || emojiMatches.value.length
+  if (open && !e.isComposing) {
     if (e.key === 'Escape') {
       e.preventDefault()
       suggestions.value = []
+      emojiMatches.value = []
       return
     }
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
       e.preventDefault()
-      pickMention(suggestionItems.value[0])
+      if (emojiMatches.value.length) pickEmoji(emojiItems.value[0])
+      else pickMention(suggestionItems.value[0])
       return
     }
     if (e.key === 'ArrowDown') {
@@ -323,9 +424,24 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
       :max-length="maxLength"
       @keydown="keydown"
       @update:model-value="input"
-      @input="findMention"
+      @input="(findMention(), findEmoji())"
       @click="findMention"
+      @focus="boxFocused"
     />
+    <!-- :name: emoji (computer), at the colon. -->
+    <Card
+      v-if="emojiMatches.length && !phone"
+      data-mentions
+      padding="none"
+      class="absolute z-30 w-64 shadow-lg"
+      :class="place.above && '-translate-y-full'"
+      :style="{ top: `${place.top}px`, left: `${place.left}px` }"
+      @mousedown.prevent
+    >
+      <ActionList :items="emojiItems" :label="t('composer.emojiSuggestions')" :chevron="false" @select="pickEmoji">
+        <template #leading="{ item }"><Emoji :emoji="String(item.key)" decorative class="size-5" /></template>
+      </ActionList>
+    </Card>
     <!-- Computer: at the @. -->
     <Card
       v-if="suggestions.length && !phone"
@@ -346,6 +462,19 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
     <!-- Phone: a row just above the keyboard (with room for it at the end,
          so it doesn't cover the buttons). -->
     <Teleport to="body">
+      <div
+        v-if="emojiMatches.length && phone"
+        data-mentions
+        role="listbox"
+        :aria-label="t('composer.emojiSuggestions')"
+        class="fixed inset-x-0 z-50 flex gap-1 overflow-x-auto border-t border-ink/10 bg-surface px-2 py-1.5"
+        :style="{ bottom: `${inset}px` }"
+        @pointerdown.prevent
+      >
+        <Button v-for="item in emojiItems" :key="item.key" variant="ghost" size="sm" square role="option" class="shrink-0" :aria-label="item.label" @click="pickEmoji(item)">
+          <Emoji :emoji="String(item.key)" decorative class="size-6" />
+        </Button>
+      </div>
       <div
         v-if="suggestions.length && phone"
         data-mentions
@@ -382,7 +511,25 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
           <Video class="size-4" aria-hidden="true" />
         </Button>
       </template>
-      <GifPicker v-if="gifs" @pick="addGif" />
+      <Button
+        v-if="phone"
+        variant="ghost"
+        size="sm"
+        square
+        type="button"
+        :aria-label="panel ? t('expressions.keyboard') : t('expressions.open')"
+        :aria-expanded="panel"
+        @click="togglePanel"
+      >
+        <Keyboard v-if="panel" /><Smile v-else />
+      </Button>
+      <template v-else>
+        <template v-if="gifs">
+          <ExpressionPicker start="gifs" gifs @gif="addGif" @emoji="insertEmoji" />
+          <ExpressionPicker start="stickers" gifs @gif="addGif" @emoji="insertEmoji" />
+        </template>
+        <ExpressionPicker start="emoji" :gifs="!!gifs" @gif="addGif" @emoji="insertEmoji" />
+      </template>
       <VoiceRecorder v-if="allow.includes('voice')" @recorded="recorded" />
       <div class="ml-auto flex items-center gap-2">
         <slot name="actions" />
@@ -392,6 +539,17 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
         </Button>
       </div>
     </div>
-    <div v-if="suggestions.length && phone" class="h-11 shrink-0" aria-hidden="true" />
+    <div v-if="(suggestions.length || emojiMatches.length) && phone" class="h-11 shrink-0" aria-hidden="true" />
+    <!-- Phone: where the keyboard was. -->
+    <section
+      v-if="phone && panel"
+      :aria-label="t('expressions.label')"
+      :class="['-mx-3 -mb-1 flex flex-col rounded-t-2xl border-t border-ink/10 bg-surface-muted px-3 pb-[env(safe-area-inset-bottom)]', tall ? 'h-[80dvh]' : 'h-[min(50dvh,26rem)]']"
+    >
+      <Button variant="ghost" size="sm" type="button" class="mx-auto h-5 w-16" :aria-label="tall ? t('expressions.shorter') : t('expressions.taller')" @click="tall = !tall">
+        <span class="h-1 w-10 rounded-full bg-ink/25" aria-hidden="true" />
+      </Button>
+      <ExpressionTabs :start="'emoji'" :gifs="!!gifs" phone class="pb-1" @emoji="insertEmoji" @gif="panelGif" @backspace="backspace" />
+    </section>
   </form>
 </template>

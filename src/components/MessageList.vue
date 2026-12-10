@@ -2,13 +2,15 @@
 // Messages in a chat or a channel, oldest at the top. The list stays at the
 // bottom as messages arrive, unless you've scrolled up to read.
 import { Check, CheckCheck, Link2, Pencil, Trash2 } from '@lucide/vue'
-import { Avatar, Button, ConfirmDialog, Input, Menu, RelativeTime, useNotifications } from '@thekestongroup/ui'
+import { Avatar, Button, ConfirmDialog, Emoji, Input, Menu, RelativeTime, useNotifications } from '@thekestongroup/ui'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { api, type Message, type Read, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
+import MessageSheet from './MessageSheet.vue'
 import ReactionPicker from './ReactionPicker.vue'
+import { quickReactions, used } from '../lib/reactions'
 import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
 import RichText from './RichText.vue'
@@ -50,6 +52,43 @@ async function react(m: Message, emoji: string) {
   }
 }
 const list = ref<HTMLElement>()
+
+// On a phone: press and hold a message for its drawer (MessageSheet).
+const sheetFor = ref<Message>()
+let hold: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | undefined
+function holdStart(m: Message, e: PointerEvent) {
+  if (e.pointerType !== 'touch' || editing.value === m.id) return
+  holdEnd()
+  hold = {
+    x: e.clientX,
+    y: e.clientY,
+    timer: setTimeout(() => {
+      hold = undefined
+      navigator.vibrate?.(10)
+      sheetFor.value = m
+    }, 450),
+  }
+}
+function holdMove(e: PointerEvent) {
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) holdEnd()
+}
+function holdEnd() {
+  if (hold) clearTimeout(hold.timer)
+  hold = undefined
+}
+async function copyText(m: Message) {
+  try {
+    await navigator.clipboard.writeText(m.body)
+    notify({ type: 'success', title: t('messages.textCopied') })
+  } catch {
+    notify({ type: 'error', title: t('messages.couldntCopy') })
+  }
+}
+function quickReact(m: Message, emoji: string) {
+  used(emoji)
+  void react(m, emoji)
+}
+const mayEdit = (m: Message) => m.author?.id === me.value?.user.id && !m.deleted && !!me.value?.can.edit && !tooOld(m)
 
 let atBottom = true
 function scrolled() {
@@ -146,10 +185,10 @@ function actions(m: Message) {
   // Edit, if their organisation lets them; turned off once it's too late.
   if (mine && !m.deleted && me.value?.can.edit) {
     const old = tooOld(m)
-    items.push({ label: t('messages.edit'), icon: Pencil, disabled: old, hint: old ? t('messages.tooOld') : undefined, onSelect: () => edit(m) })
+    items.push({ label: t('messages.edit'), icon: Pencil, disabled: old, hint: old ? t('messages.tooOld') : undefined, group: 'edit' as const, onSelect: () => edit(m) })
   }
-  if (!m.deleted) items.push({ label: t('messages.copyLink'), icon: Link2, onSelect: () => copyLink(m) })
-  if ((mine || props.moderator) && !m.deleted) items.push({ label: t('common.delete'), icon: Trash2, onSelect: () => (deleting.value = m) })
+  if (!m.deleted) items.push({ label: t('messages.copyLink'), icon: Link2, group: 'copy' as const, onSelect: () => copyLink(m) })
+  if ((mine || props.moderator) && !m.deleted) items.push({ label: t('common.delete'), icon: Trash2, danger: true, onSelect: () => (deleting.value = m) })
   return items
 }
 
@@ -208,10 +247,17 @@ function startsGroup(i: number) {
       :id="`message-${m.id}`"
       :key="m.id"
       :class="[
-        'group flex gap-3 rounded-lg px-2 transition-colors duration-700 hover:bg-hover',
+        'group relative flex gap-3 rounded-lg px-2 transition-colors duration-700 pointer-fine:hover:bg-hover',
+        'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
+        sheetFor?.id === m.id && 'bg-hover',
         startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5',
         lit === m.id && 'bg-hover ring-2 ring-focus ring-inset',
       ]"
+      @pointerdown="holdStart(m, $event)"
+      @pointermove="holdMove"
+      @pointerup="holdEnd"
+      @pointercancel="holdEnd"
+      @contextmenu="(e: MouseEvent) => (e as PointerEvent).pointerType === 'touch' && e.preventDefault()"
     >
       <div class="w-8 shrink-0">
         <RouterLink v-if="startsGroup(i) && m.author" :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
@@ -238,7 +284,7 @@ function startsGroup(i: number) {
           <Button size="sm" variant="primary" type="submit">{{ t('common.save') }}</Button>
         </form>
         <template v-else>
-          <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
+          <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" jumbo /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
           <Attachments :items="m.attachments" :message="m" :group="group || !!m.channelId" compact />
           <Reactions
             v-if="m.reactions?.length"
@@ -251,20 +297,42 @@ function startsGroup(i: number) {
           />
         </template>
       </div>
-      <ReactionPicker
+      <!-- On a computer: a bar of actions over the message's top corner while
+           it's hovered (or focused), like Discord. Phones: press and hold. -->
+      <div
         v-if="!m.deleted && editing !== m.id"
-        class="opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
-        @pick="(e) => react(m, e)"
-      />
-      <Menu
-        v-if="actions(m).length && editing !== m.id"
-        :items="actions(m)"
-        :label="t('messages.more')"
-        size="sm"
-        class="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-      />
+        role="toolbar"
+        :aria-label="t('messages.actions')"
+        :class="[
+          'absolute -top-4 right-3 z-10 flex items-center gap-0.5 rounded-md border border-ink/10 bg-surface-elevated p-0.5 shadow-sm',
+          'invisible group-hover:visible group-focus-within:visible has-aria-expanded:visible pointer-coarse:hidden',
+        ]"
+      >
+        <Button
+          v-for="e in quickReactions.slice(0, 3)"
+          :key="e"
+          variant="ghost"
+          size="sm"
+          square
+          :aria-label="t('reactions.reactWith', { emoji: e })"
+          :title="t('reactions.reactWith', { emoji: e })"
+          @click="quickReact(m, e)"
+        >
+          <Emoji :emoji="e" decorative class="size-[1.125rem]" />
+        </Button>
+        <ReactionPicker @pick="(e) => react(m, e)" />
+        <Button v-if="mayEdit(m)" variant="ghost" size="sm" square :aria-label="t('messages.edit')" :title="t('messages.edit')" @click="edit(m)"><Pencil /></Button>
+        <Menu v-if="actions(m).length" :items="actions(m)" :label="t('messages.more')" size="sm" />
+      </div>
     </li>
   </ol>
+  <MessageSheet
+    :message="sheetFor"
+    :actions="sheetFor ? actions(sheetFor) : []"
+    @close="sheetFor = undefined"
+    @react="(e) => sheetFor && react(sheetFor, e)"
+    @copy-text="sheetFor && copyText(sheetFor)"
+  />
   <ConfirmDialog
     :open="!!deleting"
     :title="t('messages.deleteTitle')"

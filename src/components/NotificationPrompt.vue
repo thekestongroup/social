@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // "Don't miss out": a nudge to turn notifications on, a few seconds after the
 // app opens, when they're off on this device. Asked once on each device;
-// "No, don't ask me again" stops it on all of them (saved on the account).
+// "Don't ask again" stops it on all of them (saved on the account).
 // On an iPhone or iPad in Safari (notifications need the app on the home
 // screen) it offers to show how to add it.
 import { ConfirmDialog, Link, useNotifications } from '@thekestongroup/ui'

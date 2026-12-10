@@ -85,11 +85,29 @@
     "search": "Search GIFs",
     "searchPlaceholder": "Search GIPHY",
     "gifs": "GIFs",
-    "results": "Results",
-    "trending": "Trending",
     "favourites": "Favourites",
     "loading": "Loading GIFs",
-    "poweredBy": "Powered By GIPHY"
+    "poweredBy": "Powered By GIPHY",
+    "searchStickers": "Search stickers",
+    "noStickers": "No stickers found.",
+    "trendingGifs": "Trending GIFs",
+    "searchStickersPlaceholder": "Search GIPHY stickers",
+    "categories": {
+      "hello": "hello",
+      "lol": "lol",
+      "love": "love",
+      "happyBirthday": "happy birthday",
+      "thankYou": "thank you",
+      "excited": "excited",
+      "yes": "yes",
+      "no": "no",
+      "sorry": "sorry",
+      "happy": "happy",
+      "sad": "sad",
+      "thumbsUp": "thumbs up",
+      "scared": "scared",
+      "bye": "bye"
+    }
   },
   "errors": {
     "signingIn": "Signing you in…",
@@ -318,7 +336,8 @@
     "addPictures": "Add pictures",
     "addVideo": "Add a video",
     "send": "Send",
-    "mentionSuggestions": "People to mention"
+    "mentionSuggestions": "People to mention",
+    "emojiSuggestions": "Emoji"
   },
   "messages": {
     "couldntEdit": "Couldn't edit that",
@@ -333,7 +352,11 @@
     "linkCopied": "Link copied",
     "couldntCopy": "Couldn't copy the link",
     "deleteTitle": "Delete this message?",
-    "deleteDescription": "It's deleted for everyone. This can't be undone."
+    "deleteDescription": "It's deleted for everyone. This can't be undone.",
+    "actions": "Message actions",
+    "from": "Message from {name}",
+    "copyText": "Copy text",
+    "textCopied": "Text copied"
   },
   "server": {
     "couldntAddChannel": "Couldn't add the channel",
@@ -511,7 +534,19 @@
       "turnOn": "Turn on notifications",
       "showMe": "Show me how",
       "notNow": "Not now",
-      "never": "No, don’t ask me again"
+      "never": "Don’t ask again"
     }
+  },
+  "expressions": {
+    "label": "GIFs, stickers and emoji",
+    "gifs": "GIFs",
+    "stickers": "Stickers",
+    "emoji": "Emoji",
+    "addSticker": "Add a sticker",
+    "addEmoji": "Add an emoji",
+    "open": "Emoji, GIFs and stickers",
+    "keyboard": "Back to the keyboard",
+    "taller": "Make taller",
+    "shorter": "Make shorter"
   }
 }
