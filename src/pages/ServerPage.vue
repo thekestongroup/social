@@ -342,10 +342,11 @@ const serverMenu = computed(() => {
             @changed="upsert"
             @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
           />
-          <div class="border-t border-ink/10 px-3 pt-3 pb-1">
+          <div class="border-t border-ink/10 px-3 pt-1 pb-1">
+            <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
+            <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
             <Composer :key="current?.id" :draft-key="current ? `channel:${current.id}` : undefined" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
             </Composer>
-            <TypingIndicator :names="typing.names.value" class="px-1 pt-1" />
           </div>
         </template>
       </section>

@@ -259,10 +259,11 @@ function preview(c: Chat) {
           @changed="upsert"
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
         />
-        <div class="border-t border-ink/10 px-3 pt-3 pb-1">
+        <div class="border-t border-ink/10 px-3 pt-1 pb-1">
+          <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
+          <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
           <Composer :key="id" :draft-key="`chat:${id}`" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
           </Composer>
-          <TypingIndicator :names="typing.names.value" class="px-1 pt-1" />
         </div>
       </template>
       <div v-else class="flex flex-1 items-center justify-center p-6">
