@@ -8,6 +8,7 @@ const closedListShown = plainRef(false)
 <script setup lang="ts">
 // Messages: your chats (one-to-one and groups) on the left, the open one on
 // the right. New messages arrive live.
+import { useKeyboard } from '../lib/keyboard'
 import { current as newest } from '../lib/profiles'
 import { Archive, ArchiveRestore, ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
 import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
@@ -241,6 +242,11 @@ function preview(c: Chat) {
   if (c.isGroup && m.author) return t('chats.from', { name: newest(m.author).name.split(' ')[0], text })
   return text
 }
+
+// Room under the message box for the iPhone's home bar (none while the
+// keyboard's up: it sits above the home bar).
+const { inset: keyboardUp } = useKeyboard()
+const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }))
 </script>
 
 <template>
@@ -316,7 +322,7 @@ function preview(c: Chat) {
           @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
           @reply="reply"
         />
-        <div ref="box" class="border-t border-ink/10 px-3 pt-1 pb-1">
+        <div ref="box" class="border-t border-ink/10 px-3 pt-1 pb-1" :style="homeBar">
           <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
           <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
           <ReplyBar v-if="replying" :message="replying" @cancel="replying = undefined" />

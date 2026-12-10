@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A server: its channels on the left, the open channel's messages, and (for
 // its admins) its settings, channels and members.
+import { useKeyboard } from '../lib/keyboard'
 import { current as newest } from '../lib/profiles'
 import { Bell, Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
 import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, RadioGroup, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
@@ -324,6 +325,11 @@ const serverMenu = computed(() => {
   else if (server.value?.role) items.push({ label: t('server.leave'), icon: LogOut, onSelect: () => (leaving.value = true) })
   return items
 })
+
+// Room under the message box for the iPhone's home bar (none while the
+// keyboard's up: it sits above the home bar).
+const { inset: keyboardUp } = useKeyboard()
+const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }))
 </script>
 
 <template>
@@ -397,7 +403,7 @@ const serverMenu = computed(() => {
             @removed="(mid) => upsert({ ...messages.find((m) => m.id === mid)!, deleted: true, body: '', attachments: [] })"
           @reply="reply"
           />
-          <div ref="box" class="border-t border-ink/10 px-3 pt-1 pb-1">
+          <div ref="box" class="border-t border-ink/10 px-3 pt-1 pb-1" :style="homeBar">
             <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
             <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
             <ReplyBar v-if="replying" :message="replying" @cancel="replying = undefined" />
