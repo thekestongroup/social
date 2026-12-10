@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -35,16 +36,14 @@ func (s *Store) DeletePush(ctx context.Context, endpoint, userID string) error {
 	return err
 }
 
-// PushTargets: the devices of those of userIDs who aren't using Keston
-// Social right now (it's open, and not away, on a device of theirs: they'll
-// see it there).
+// PushTargets: the devices of userIDs (all of them: whether something's been
+// seen already is up to the caller, e.g. UnreadBy for a chat's messages).
 func (s *Store) PushTargets(ctx context.Context, userIDs []string) ([]PushSubscription, error) {
 	if len(userIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := s.DB.Query(ctx, `SELECT p.endpoint, p.user_id::text, p.p256dh, p.auth FROM push_subscriptions p
-		JOIN users u ON u.id = p.user_id
-		WHERE p.user_id = ANY($1::uuid[]) AND NOT (coalesce(u.online_until > now(), false) AND coalesce(u.used_until > now(), false))`, userIDs)
+	rows, err := s.DB.Query(ctx, `SELECT endpoint, user_id::text, p256dh, auth FROM push_subscriptions
+		WHERE user_id = ANY($1::uuid[])`, userIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -53,4 +52,18 @@ func (s *Store) PushTargets(ctx context.Context, userIDs []string) ([]PushSubscr
 		err := r.Scan(&p.Endpoint, &p.UserID, &p.P256dh, &p.Auth)
 		return p, err
 	})
+}
+
+// UnreadBy: those of userIDs who haven't read chatID up to at (a message sent
+// then): the ones still to be told about it.
+func (s *Store) UnreadBy(ctx context.Context, chatID string, at time.Time, userIDs []string) ([]string, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.DB.Query(ctx, `SELECT user_id::text FROM chat_members
+		WHERE chat_id = $1 AND user_id = ANY($2::uuid[]) AND read_at < $3`, chatID, userIDs, at)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

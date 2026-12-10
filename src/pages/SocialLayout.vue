@@ -4,8 +4,8 @@
 import InstallApp from '../components/InstallApp.vue'
 import NotificationPrompt from '../components/NotificationPrompt.vue'
 import { installed, offerInstall } from '../lib/install'
-import { CircleUserRound, Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
-import { AppShell, Button, Card, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
+import { CircleAlert, WifiOff, CircleUserRound, Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
+import { AppShell, Button, Card, EmptyState, Spinner, type AppLauncherApp, type SidebarSection } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '../lib/api'
@@ -168,11 +168,15 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
 <template>
   <div v-if="error" class="flex min-h-dvh items-center justify-center bg-background p-4">
     <Card class="w-full max-w-100">
-      <div class="flex flex-col gap-2">
-        <h1 class="text-xl font-bold">{{ offline ? t('app.offline') : t('app.unavailable') }}</h1>
-        <p class="text-sm" role="alert">{{ error }}</p>
-        <div><Button @click="retry">{{ t('app.tryAgain') }}</Button></div>
-      </div>
+      <EmptyState
+        :icon="offline ? WifiOff : CircleAlert"
+        :title="offline ? t('app.offline') : t('app.unavailable')"
+        :heading-level="2"
+        :ui="{ icon: 'mb-2 rounded-full bg-ink/5 p-4 [&>svg]:size-10', title: 'text-xl', description: 'text-balance' }"
+      >
+        <template #description><span role="alert">{{ error }}</span></template>
+        <template #actions><Button @click="retry">{{ t('app.tryAgain') }}</Button></template>
+      </EmptyState>
     </Card>
   </div>
   <div v-else-if="!me" class="flex min-h-dvh items-center justify-center bg-background"><Spinner :label="t('app.loading')" /></div>

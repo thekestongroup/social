@@ -39,7 +39,7 @@ async function open(id?: string) {
     const list = await api.chatMessages(id)
     messages.value = oldestFirst(list)
     hasMore.value = list.length === PAGE
-    await markRead(id)
+    await readWhenLooking(id)
   } catch (e) {
     notify({ type: 'error', title: t('chats.couldntOpen'), description: e instanceof Error ? e.message : String(e) })
   } finally {
@@ -47,6 +47,20 @@ async function open(id?: string) {
   }
 }
 watch(() => props.id, open, { immediate: true })
+
+// Read only once you're looking: a chat open in a tab (or window) you're not
+// in stays unread, and is read when you go to it.
+let unseen: string | undefined
+async function readWhenLooking(id: string) {
+  if (document.visibilityState === 'visible' && document.hasFocus()) return markRead(id)
+  unseen = id
+}
+function looking() {
+  if (!unseen || document.visibilityState !== 'visible' || !document.hasFocus()) return
+  const id = unseen
+  unseen = undefined
+  if (id === props.id) void markRead(id).catch(() => undefined)
+}
 
 async function markRead(id: string) {
   // Its notifications on this device have been seen (the service worker clears them).
@@ -88,19 +102,25 @@ function upsert(m: Message) {
 // Live: a message here (new, edited or deleted) is fetched and shown.
 let stop: (() => void) | undefined
 onMounted(() => {
+  window.addEventListener('focus', looking)
+  document.addEventListener('visibilitychange', looking)
   stop = onLive(async (e) => {
     if (e.type !== 'message' || !e.chatId || e.chatId !== props.id || !e.messageId) return
     try {
       const m = await api.message(e.messageId)
       upsert(m)
       typing.stopped(m.author?.id)
-      if (document.visibilityState === 'visible') void markRead(e.chatId)
+      void readWhenLooking(e.chatId).catch(() => undefined)
     } catch {
       // Gone (we left the chat?): nothing to show.
     }
   })
 })
-onBeforeUnmount(() => stop?.())
+onBeforeUnmount(() => {
+  stop?.()
+  window.removeEventListener('focus', looking)
+  document.removeEventListener('visibilitychange', looking)
+})
 
 // ── New chat or group ───────────────────────────────────────────────────
 const starting = ref(false)

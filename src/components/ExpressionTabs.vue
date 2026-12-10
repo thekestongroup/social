@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Emoji | GIFs | Stickers, like Discord's: the inside of the picker by the
+// Emoji | GIFs | Stickers: the inside of the picker by the
 // message box (a popover on a computer, a panel in place of the keyboard on
 // a phone).
 import { EmojiPicker, SegmentedControl } from '@thekestongroup/ui'
@@ -18,6 +18,7 @@ const props = defineProps<{
   phone?: boolean
 }>()
 const emit = defineEmits<{ gif: [gif: Gif]; emoji: [emoji: string]; backspace: [] }>()
+defineSlots<{ end?(): unknown }>()
 const { t } = useI18n()
 
 const tab = ref<ExpressionTab>(props.gifs ? props.start : 'emoji')
@@ -34,7 +35,10 @@ function pickEmoji(e: string) {
 
 <template>
   <div class="flex h-full min-h-0 flex-col gap-3">
-    <SegmentedControl v-if="gifs" v-model="tab" :label="t('expressions.label')" hide-label block :options="options" />
+    <div v-if="gifs || $slots.end" class="flex items-center gap-2">
+      <SegmentedControl v-if="gifs" v-model="tab" :label="t('expressions.label')" hide-label block :options="options" class="flex-1" />
+      <slot name="end" />
+    </div>
     <EmojiPicker
       v-if="tab === 'emoji'"
       :recent="frequentEmoji"

@@ -2,7 +2,7 @@
 // Write something and attach pictures, GIFs, voice messages or videos. Files
 // upload as soon as they're picked, so sending is quick. Used for messages
 // (chats and channels) and posts.
-import { ImagePlus, Keyboard, SendHorizontal, Smile, Video, X } from '@lucide/vue'
+import { ChevronsDown, ChevronsUp, ImagePlus, Keyboard, SendHorizontal, Smile, Video, X } from '@lucide/vue'
 import { ActionList, Avatar, Button, Card, Emoji, emojiNamed, emojiSkin, InputTextArea, loadEmoji, Progress, searchEmoji, Spinner, useNotifications, type ActionListItem, type EmojiInfo } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
@@ -187,8 +187,8 @@ function insertEmoji(e: string) {
 }
 
 // ── On a phone: emoji, GIFs and stickers in a panel where the keyboard
-// was, like Discord's app; the smiley swaps to a keyboard to go back. Tap
-// the handle to make it taller.
+// was, along the bottom of the screen above everything; the smiley swaps to
+// a keyboard to go back. The arrows make it taller.
 const panel = ref(false)
 const tall = ref(false)
 function togglePanel() {
@@ -540,16 +540,24 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
       </div>
     </div>
     <div v-if="(suggestions.length || emojiMatches.length) && phone" class="h-11 shrink-0" aria-hidden="true" />
-    <!-- Phone: where the keyboard was. -->
-    <section
-      v-if="phone && panel"
-      :aria-label="t('expressions.label')"
-      :class="['-mx-3 -mb-1 flex flex-col rounded-t-2xl border-t border-ink/10 bg-surface-muted px-3 pb-[env(safe-area-inset-bottom)]', tall ? 'h-[80dvh]' : 'h-[min(50dvh,26rem)]']"
-    >
-      <Button variant="ghost" size="sm" type="button" class="mx-auto h-5 w-16" :aria-label="tall ? t('expressions.shorter') : t('expressions.taller')" @click="tall = !tall">
-        <span class="h-1 w-10 rounded-full bg-ink/25" aria-hidden="true" />
-      </Button>
-      <ExpressionTabs :start="'emoji'" :gifs="!!gifs" phone class="pb-1" @emoji="insertEmoji" @gif="panelGif" @backspace="backspace" />
-    </section>
+    <!-- Phone: where the keyboard was (a space the same height keeps the box above it). -->
+    <template v-if="phone && panel">
+      <div :class="['shrink-0', tall ? 'h-[80dvh]' : 'h-[min(50dvh,26rem)]']" aria-hidden="true" />
+      <section
+        :aria-label="t('expressions.label')"
+        :class="[
+          'fixed inset-x-0 bottom-0 z-50 flex flex-col border-t border-ink/10 bg-surface-elevated px-3 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-ink shadow-xl animate-slide-in-bottom',
+          tall ? 'h-[80dvh]' : 'h-[min(50dvh,26rem)]',
+        ]"
+      >
+        <ExpressionTabs :start="'emoji'" :gifs="!!gifs" phone class="min-h-0 flex-1" @emoji="insertEmoji" @gif="panelGif" @backspace="backspace">
+          <template #end>
+            <Button variant="ghost" size="sm" square type="button" :aria-label="tall ? t('expressions.shorter') : t('expressions.taller')" :title="tall ? t('expressions.shorter') : t('expressions.taller')" @click="tall = !tall">
+              <ChevronsDown v-if="tall" /><ChevronsUp v-else />
+            </Button>
+          </template>
+        </ExpressionTabs>
+      </section>
+    </template>
   </form>
 </template>

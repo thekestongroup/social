@@ -3,8 +3,8 @@
     "name": "Keston Social",
     "unavailable": "Keston Social isn't available",
     "loading": "Loading Keston Social",
-    "offline": "You're offline",
-    "offlineDescription": "Keston Social can't connect right now. It'll carry on by itself when you're back online.",
+    "offline": "Oops, no internet!",
+    "offlineDescription": "We can't connect right now. Don't worry, we'll pick up right where you left off as soon as you're back online.",
     "tryAgain": "Try again"
   },
   "titles": {

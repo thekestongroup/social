@@ -93,8 +93,9 @@ func englishText(text, attachment string) string {
 	return attachmentWords["picture"]
 }
 
-// notifyChat: everyone else in the chat, about a new message; those it
-// mentions are told about it as a message, like any other.
+// notifyChat: everyone else in the chat who hasn't read a new message within
+// a few seconds (push.ReadWithin); those it mentions are told about it as a
+// message, like any other.
 func (a *API) notifyChat(ctx context.Context, c *caller, chatID string, m *store.Message, memberIDs []string) {
 	if a.push == nil {
 		return
@@ -114,7 +115,7 @@ func (a *API) notifyChat(ctx context.Context, c *caller, chatID string, m *store
 			n.Body = c.user.Name + ": " + n.Body
 		}
 	}
-	a.push.Send(uniqueIDs(memberIDs, c.user.ID), n)
+	a.push.SendUnread(chatID, m.CreatedAt, uniqueIDs(memberIDs, c.user.ID), n)
 }
 
 // notifyMentions: those a channel message or a post mentions.
