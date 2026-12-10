@@ -71,15 +71,48 @@ func (s *Sender) PublicKey() string {
 	return s.public
 }
 
-// Send n to userIDs' devices, unless they're using Keston Social right now.
-// In the background: it doesn't hold up whoever sent the message.
+// ReadWithin: how long a chat's message has to be read in (on a device
+// that's on the chat, in front) before its notification's sent.
+var ReadWithin = 4 * time.Second
+
+// Send n to userIDs' devices, in the background: it doesn't hold up whoever
+// sent the message.
 func (s *Sender) Send(userIDs []string, n Notification) {
+	s.send(userIDs, n, nil)
+}
+
+// SendUnread: n, about a message sent to chatID at at, to those of userIDs
+// who haven't read it within ReadWithin. Someone on that chat (in front, on
+// any device) reads it as it arrives, so isn't told; everyone else is, on
+// all their devices, even with Keston Social open elsewhere.
+func (s *Sender) SendUnread(chatID string, at time.Time, userIDs []string, n Notification) {
+	s.send(userIDs, n, func(ctx context.Context, ids []string) ([]string, error) {
+		select {
+		case <-time.After(ReadWithin):
+		case <-ctx.Done():
+		}
+		return s.st.UnreadBy(ctx, chatID, at, ids)
+	})
+}
+
+func (s *Sender) send(userIDs []string, n Notification, still func(context.Context, []string) ([]string, error)) {
 	if s == nil || len(userIDs) == 0 {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
+		if still != nil {
+			ids, err := still(ctx, userIDs)
+			if err != nil {
+				slog.Warn("push unread", "error", err)
+				return
+			}
+			userIDs = ids
+		}
+		if len(userIDs) == 0 {
+			return
+		}
 		subs, err := s.st.PushTargets(ctx, userIDs)
 		if err != nil {
 			slog.Warn("push targets", "error", err)
