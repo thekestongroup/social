@@ -161,6 +161,8 @@ export interface Chat {
   last?: Message
   /** Up to when the others have read it (those whose read receipts you can see). */
   reads?: Read[]
+  /** You closed it and nothing's been said since: under Closed chats. */
+  closed?: boolean
 }
 
 export interface Channel {
@@ -346,6 +348,7 @@ export const api = {
   readNotifications: () => call<void>('POST', '/notifications/read'),
   clearNotifications: () => call<void>('DELETE', '/notifications'),
   readChat: (id: string) => call<void>('POST', `/chats/${id}/read`),
+  closeChat: (id: string, closed: boolean) => call<void>(closed ? 'POST' : 'DELETE', `/chats/${id}/close`),
   chatTyping: (id: string) => call<void>('POST', `/chats/${id}/typing`),
   channelTyping: (id: string) => call<void>('POST', `/channels/${id}/typing`),
 

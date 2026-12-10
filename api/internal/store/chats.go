@@ -22,6 +22,8 @@ type Chat struct {
 	Reads []Read `json:"reads"`
 	// The newest message, for the list.
 	Last *Message `json:"last,omitempty"`
+	// The viewer closed it, and nothing's been said since: under Closed chats.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // DirectChat is me and them's one-to-one chat, made the first time.
@@ -32,12 +34,23 @@ func (s *Store) DirectChat(ctx context.Context, me, them string) (string, error)
 		JOIN chat_members b ON b.chat_id = c.id AND b.user_id = $2
 		WHERE NOT c.is_group LIMIT 1`, me, them).Scan(&id)
 	if err == nil {
-		return id, nil
+		// Starting a chat you'd closed: it's back.
+		return id, s.CloseChat(ctx, id, me, false)
 	}
 	if err != pgx.ErrNoRows {
 		return "", err
 	}
 	return s.CreateChat(ctx, me, "", false, []string{them})
+}
+
+// CloseChat closes (or reopens) chatID for userID.
+func (s *Store) CloseChat(ctx context.Context, chatID, userID string, closed bool) error {
+	t, err := s.DB.Exec(ctx, `UPDATE chat_members SET closed_at = CASE WHEN $3 THEN now() END
+		WHERE chat_id = $1 AND user_id = $2`, chatID, userID, closed)
+	if err == nil && t.RowsAffected() == 0 {
+		err = ErrNotFound
+	}
+	return err
 }
 
 // CreateChat makes a chat of creator and others.
@@ -118,7 +131,8 @@ func (s *Store) UnreadCounts(ctx context.Context, userIDs []string) (map[string]
 func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 	rows, err := s.DB.Query(ctx, `SELECT c.id, c.name, c.is_group, c.active_at,
 			(SELECT count(*) FROM messages m WHERE m.chat_id = c.id AND m.created_at > me.read_at AND m.author_id <> $1
-				AND m.deleted_at IS NULL)
+				AND m.deleted_at IS NULL),
+			coalesce(me.closed_at >= c.active_at, false)
 		FROM chats c JOIN chat_members me ON me.chat_id = c.id AND me.user_id = $1
 		ORDER BY c.active_at DESC LIMIT 200`, userID)
 	if err != nil {
@@ -126,7 +140,7 @@ func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 	}
 	chats, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Chat, error) {
 		var c Chat
-		err := r.Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt, &c.Unread)
+		err := r.Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt, &c.Unread, &c.Closed)
 		return c, err
 	})
 	if err != nil {

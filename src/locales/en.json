@@ -69,7 +69,18 @@
     "addTo": "To {name}",
     "add": "Add | Add 1 | Add {n}",
     "renameGroup": "Rename group",
-    "groupName": "Group name"
+    "groupName": "Group name",
+    "close": "Close chat",
+    "reopen": "Reopen chat",
+    "closed": "Closed chats",
+    "closedCount": "Closed chats ({count})",
+    "more": "More",
+    "backToChats": "Back to your chats",
+    "noClosed": "No closed chats",
+    "noClosedDescription": "Close a chat to take it off your list. It comes back when there’s a new message.",
+    "couldntClose": "Couldn’t change that chat",
+    "allClosed": "No open chats",
+    "allClosedDescription": "Your closed chats are under ⋯ › Closed chats."
   },
   "gifs": {
     "couldntFavourite": "Couldn't add it to your favourites",
