@@ -440,7 +440,7 @@ function startsGroup(i: number) {
     </li>
   </ol>
     <template #panel="{ close }">
-      <EmojiPicker autofocus :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
+      <EmojiPicker autofocus gutter="md" :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
     </template>
   </ContextMenu>
   </div>

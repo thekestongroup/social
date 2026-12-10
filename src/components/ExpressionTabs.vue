@@ -40,11 +40,11 @@ function pickEmoji(e: string) {
     :tabs="options"
     :label="t('expressions.label')"
     block
-    :ui="{ list: 'px-2', content: 'flex min-h-0 flex-1 flex-col' }"
+    :ui="{ list: 'px-3 pt-1', content: 'flex min-h-0 flex-1 flex-col' }"
     class="h-full min-h-0 gap-1"
   >
     <template #emoji>
-      <EmojiPicker :recent="frequentEmoji" :nav="phone ? 'bottom' : 'side'" :backspace="phone" :autofocus="!phone" class="h-auto min-h-0 w-full max-w-none flex-1" @pick="pickEmoji" @backspace="emit('backspace')" />
+      <EmojiPicker :recent="frequentEmoji" :nav="phone ? 'bottom' : 'side'" :backspace="phone" :autofocus="!phone" :gutter="phone ? 'sm' : 'md'" class="h-auto min-h-0 w-full max-w-none flex-1" @pick="pickEmoji" @backspace="emit('backspace')" />
     </template>
     <!-- The tabs' line and the emoji picker's reach the edges; GIFs keep a margin. -->
     <template #gifs><GifBrowser class="px-3 pb-3" @pick="(g) => emit('gif', g)" /></template>
@@ -56,6 +56,7 @@ function pickEmoji(e: string) {
     :nav="phone ? 'bottom' : 'side'"
     :backspace="phone"
     :autofocus="!phone"
+    :gutter="phone ? 'sm' : 'md'"
     class="h-full min-h-0 w-full max-w-none"
     @pick="pickEmoji"
     @backspace="emit('backspace')"

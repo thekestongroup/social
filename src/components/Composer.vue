@@ -5,6 +5,7 @@
 import { ImagePlus, Keyboard, SendHorizontal, Smile, Trash2, Video, X } from '@lucide/vue'
 import { ActionList, AudioPlayer, Avatar, Button, Card, Drawer, Emoji, emojiNamed, emojiSkin, InputRichText, loadEmoji, Progress, searchEmoji, Spinner, useNotifications, type ActionListItem, type EmojiInfo } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
 import { displayName } from '../lib/nicknames'
 import { useKeyboard } from '../lib/keyboard'
@@ -251,6 +252,7 @@ function insertEmoji(e: string) {
 // keyboard to go back. Its handle makes it the full height of the screen.
 const panel = ref(false)
 const tall = ref(false)
+
 function togglePanel() {
   if (panel.value) {
     panel.value = false
@@ -322,6 +324,20 @@ function pickEmoji(item: ActionListItem | undefined) {
 // own suggestions (tapping one keeps the keyboard up).
 const suggestions = ref<User[]>([])
 const { phone, inset } = useKeyboard()
+
+// On a page that scrolls (a post and its replies, under the box), what's
+// fixed along the bottom of the screen (the emoji panel, the suggestions
+// bar) would cover the end of the page: room is added below it, so all of
+// it can still be scrolled into view. Pages that fill the screen (chats)
+// make room themselves.
+const route = useRoute()
+const covering = computed(() => {
+  if (!phone.value || route.meta.fill) return 0
+  if (panel.value) return Math.min(window.innerHeight * 0.5, 26 * 16)
+  return suggestions.value.length || emojiMatches.value.length ? 44 : 0
+})
+watch(covering, (px) => (document.body.style.paddingBottom = px ? `${px}px` : ''), { immediate: true })
+onBeforeUnmount(() => (document.body.style.paddingBottom = ''))
 const boxWrap = ref<HTMLElement>()
 // Where the list goes (computer): by the @, above it, or below it if
 // there's no room above.

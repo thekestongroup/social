@@ -23,7 +23,7 @@ function pick(emoji: string, close: () => void) {
   <Popover :ui="{ content: 'overflow-hidden p-0' }" @update:open="(o?: boolean) => o && loadFavourites()">
     <Button variant="ghost" size="sm" square :aria-label="t('reactions.add')" :title="t('reactions.add')"><SmilePlus /></Button>
     <template #content="{ close }">
-      <EmojiPicker autofocus :recent="limitedTo ? undefined : frequentEmoji" :only="limitedTo ?? undefined" @pick="(e) => pick(e, close)" />
+      <EmojiPicker autofocus gutter="md" :recent="limitedTo ? undefined : frequentEmoji" :only="limitedTo ?? undefined" @pick="(e) => pick(e, close)" />
     </template>
   </Popover>
 </template>
