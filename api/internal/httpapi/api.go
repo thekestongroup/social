@@ -237,10 +237,18 @@ func (a *API) refreshProfile(r *http.Request, claims *auth.Claims) error {
 	if me.User.Personal {
 		name = "Personal"
 	}
-	if err := a.st.SaveProfile(r.Context(), store.Profile{ID: claims.Subject, OrganisationID: claims.Organisation,
+	changed, err := a.st.SaveProfile(r.Context(), store.Profile{ID: claims.Subject, OrganisationID: claims.Organisation,
 		OrganisationName: name, Personal: me.User.Personal, Name: me.User.Name, Handle: me.User.Handle, Email: me.User.Email,
-		Picture: info.Picture}); err != nil {
+		Picture: info.Picture})
+	if err != nil {
 		return err
+	}
+	// A new name or picture: shown straight away to everyone who sees them
+	// (and on their own other devices).
+	if changed {
+		if ids, err := a.st.SeenBy(r.Context(), claims.Subject); err == nil {
+			a.hub.Publish(r.Context(), live.Event{To: ids, Type: "profile", UserID: claims.Subject})
+		}
 	}
 	// What they can do, from their organisation's settings (Keston Admin →
 	// Apps → Keston Social). If Keston ID won't say, what we had stands.

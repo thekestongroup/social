@@ -9,7 +9,7 @@ import { api, type Attachment } from '../lib/api'
 import { me } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
-const { t } = useI18n()
+const { t, tm, rt } = useI18n()
 
 const { notify } = useNotifications()
 const tab = ref('all')
@@ -25,6 +25,22 @@ async function post(body: string, attachments: Attachment[]) {
   feed.value?.add(p)
   notify({ type: 'success', title: t('home.posted'), compact: true })
 }
+// A greeting in place of "Home": by the time of day (and Fridays), with
+// your first name, one picked at random each visit. Screen readers still
+// hear "Home", the page's name.
+type Greetings = Record<'morning' | 'afternoon' | 'evening' | 'night' | 'anytime' | 'friday', string[]>
+const pick = Math.random()
+const greeting = computed(() => {
+  const name = me.value?.user.name.trim().split(/\s+/)[0]
+  if (!name) return t('titles.home')
+  const g = tm('home.greetings') as unknown as Greetings
+  const now = new Date()
+  const hour = now.getHours()
+  const time = hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 17 ? 'afternoon' : hour >= 17 && hour < 22 ? 'evening' : 'night'
+  const pool = [...g[time], ...g.anytime, ...(now.getDay() === 5 ? g.friday : [])]
+  return rt(pool[Math.floor(pick * pool.length)]!, { name })
+})
+
 const placeholder = computed(() =>
   me.value?.organisation.personal ? t('home.placeholderPersonal') : t('home.placeholder', { organisation: me.value?.organisation.name ?? '' }),
 )
@@ -32,7 +48,10 @@ const placeholder = computed(() =>
 
 <template>
   <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
-    <h1 tabindex="-1" class="text-2xl font-bold outline-none">{{ t('titles.home') }}</h1>
+    <h1 tabindex="-1" class="text-2xl font-bold outline-none">
+      <span class="sr-only">{{ t('titles.home') }}</span>
+      <span aria-hidden="true">{{ greeting }}</span>
+    </h1>
     <Card padding="md">
       <Composer draft-key="post" :label="t('home.newPost')" :placeholder="placeholder" :submit-label="t('home.post')" :max-length="2000" :allow="['image', 'gif']" :send="post">
         <template #actions>

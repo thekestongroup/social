@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A server: its channels on the left, the open channel's messages, and (for
 // its admins) its settings, channels and members.
+import { current as newest } from '../lib/profiles'
 import { Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
 import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
@@ -357,7 +358,7 @@ const serverMenu = computed(() => {
         <ul class="flex flex-col gap-1">
           <li v-for="m in members" :key="m.id" class="flex items-center gap-3 rounded-lg p-2">
             <Avatar :user="avatarOf(m)" size="sm" decorative />
-            <RouterLink :to="`/directory/${m.id}`" class="min-w-0 flex-1 truncate text-sm font-bold hover:underline"><EmojiText :text="m.name ?? ''" :jumbo="false" /></RouterLink>
+            <RouterLink :to="`/directory/${m.id}`" class="min-w-0 flex-1 truncate text-sm font-bold hover:underline"><EmojiText :text="newest(m).name ?? ''" :jumbo="false" /></RouterLink>
             <span v-if="m.role !== 'member'" class="text-xs text-ink/65">{{ m.role === 'owner' ? t('server.owner') : t('server.admin') }}</span>
             <Menu v-if="memberActions(m).length" :items="memberActions(m)" :label="t('server.manage', { name: m.name })" size="sm" />
           </li>

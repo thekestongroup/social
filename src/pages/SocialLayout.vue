@@ -14,6 +14,7 @@ import { loadFavouriteGifs } from '../lib/gifs'
 import { loadNicknames } from '../lib/nicknames'
 import { onLive } from '../lib/live'
 import { startPresence } from '../lib/presence'
+import { refreshProfile } from '../lib/profiles'
 import { startNotifications } from '../lib/notifications'
 import { chats, chatsLoaded, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
@@ -147,6 +148,12 @@ onMounted(async () => {
   // Chats and servers change elsewhere: keep the lists current (a burst of
   // events is one refresh).
   stop = onLive((e) => {
+    // Someone's new name or picture (yours too, from another device).
+    if (e.type === 'profile' && e.userId) {
+      if (e.userId === me.value?.user.id) void loadMe().catch(() => undefined)
+      else void refreshProfile(e.userId).catch(() => undefined)
+      return
+    }
     clearTimeout(refresh)
     refresh = setTimeout(() => {
       if (e.type === 'message' && e.chatId) void loadChats()
@@ -155,7 +162,23 @@ onMounted(async () => {
     }, 300)
   })
 })
-onBeforeUnmount(() => stop?.())
+// Back to Social (from changing your picture or name in Keston ID, say):
+// fetch yours again, so it's new straight away, here and for everyone else.
+let lastLook = Date.now()
+function lookAgain() {
+  if (document.visibilityState !== 'visible' || !me.value || Date.now() - lastLook < 5_000) return
+  lastLook = Date.now()
+  void loadMe().catch(() => undefined)
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', lookAgain)
+  window.addEventListener('focus', lookAgain)
+})
+onBeforeUnmount(() => {
+  stop?.()
+  document.removeEventListener('visibilitychange', lookAgain)
+  window.removeEventListener('focus', lookAgain)
+})
 
 // Your own account (name, picture, password) is in Keston ID.
 function accountSettings() {

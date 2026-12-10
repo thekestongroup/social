@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Messages: your chats (one-to-one and groups) on the left, the open one on
 // the right. New messages arrive live.
+import { current as newest } from '../lib/profiles'
 import { ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
 import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -193,7 +194,7 @@ function preview(c: Chat) {
   const a = m.attachments[0]
   const text = m.body || (a?.kind === 'voice' ? t('attachments.voice') : a?.kind === 'gif' ? t('attachments.gif') : a?.kind === 'video' ? t('attachments.video') : t('attachments.picture'))
   if (m.author?.id === me.value?.user.id) return t('chats.fromYou', { text })
-  if (c.isGroup && m.author) return t('chats.from', { name: m.author.name.split(' ')[0], text })
+  if (c.isGroup && m.author) return t('chats.from', { name: newest(m.author).name.split(' ')[0], text })
   return text
 }
 </script>
