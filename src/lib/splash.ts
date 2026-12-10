@@ -2,6 +2,8 @@
 // first paint. Faded out, the mark growing a little as it goes, like an app
 // opening, once the first page is ready. Kept (hidden), so it can cover the
 // app again while it restarts into a new version.
+import { followPage, startScreenColour } from './statusBar'
+
 let gone = false
 export function hideSplash() {
   const el = document.getElementById('splash')
@@ -11,6 +13,9 @@ export function hideSplash() {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       el.classList.add('out')
+      // The status bar to the page's colour as it fades (the fading screen
+      // takes no taps, so the colour's found from the page under it).
+      followPage()
       setTimeout(() => (el.hidden = true), 350)
     }),
   )
@@ -22,4 +27,5 @@ export function showSplash() {
   if (!el) return
   el.classList.remove('out')
   el.hidden = false
+  startScreenColour()
 }
