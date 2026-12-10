@@ -2,7 +2,7 @@
 // A server: its channels on the left, the open channel's messages, and (for
 // its admins) its settings, channels and members.
 import { Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
-import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, Slideover, Spinner, TypingIndicator, useNotifications } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
@@ -277,7 +277,7 @@ const serverMenu = computed(() => {
     <div v-if="server" class="flex h-[calc(100dvh-3rem)] min-h-0 w-full">
       <aside class="flex w-56 shrink-0 flex-col border-r border-ink/10 max-md:hidden" :aria-label="t('server.channels')">
         <div class="flex items-start justify-between gap-2 p-4">
-          <h1 tabindex="-1" class="min-w-0 truncate text-lg font-bold outline-none">{{ server.name }}</h1>
+          <h1 tabindex="-1" class="min-w-0 truncate text-lg font-bold outline-none"><EmojiText :text="server.name ?? ''" :jumbo="false" /></h1>
           <Menu :items="serverMenu" :label="t('server.menu')" size="sm" />
         </div>
         <ul class="flex flex-col gap-0.5 px-2">
@@ -287,7 +287,7 @@ const serverMenu = computed(() => {
               :aria-current="c.id === current?.id ? 'page' : undefined"
               :class="['flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', c.id === current?.id ? 'bg-hover font-bold' : 'text-ink/80']"
             >
-              <Hash class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ c.name }}</span>
+              <Hash class="size-4 shrink-0" aria-hidden="true" /><span class="truncate"><EmojiText :text="c.name ?? ''" :jumbo="false" /></span>
             </RouterLink>
             <Button
               v-if="admin && (server.channels?.length ?? 0) > 1"
@@ -307,7 +307,7 @@ const serverMenu = computed(() => {
       <section class="flex min-h-0 min-w-0 flex-1 flex-col" :aria-label="current ? `#${current.name}` : server.name">
         <header class="flex items-center gap-2 border-b border-ink/10 p-3">
           <Hash class="size-5 text-ink/65" aria-hidden="true" />
-          <h2 class="min-w-0 flex-1 truncate font-bold">{{ current?.name }}</h2>
+          <h2 class="min-w-0 flex-1 truncate font-bold"><EmojiText :text="current?.name ?? ''" :jumbo="false" /></h2>
           <span class="text-xs text-ink/65 max-sm:hidden">{{ t('servers.members', server.members) }}</span>
           <Menu class="md:hidden" :items="[...channelItems, ...serverMenu]" :label="t('server.channelsAndMenu')" size="sm" />
         </header>
@@ -357,7 +357,7 @@ const serverMenu = computed(() => {
         <ul class="flex flex-col gap-1">
           <li v-for="m in members" :key="m.id" class="flex items-center gap-3 rounded-lg p-2">
             <Avatar :user="avatarOf(m)" size="sm" decorative />
-            <RouterLink :to="`/directory/${m.id}`" class="min-w-0 flex-1 truncate text-sm font-bold hover:underline">{{ m.name }}</RouterLink>
+            <RouterLink :to="`/directory/${m.id}`" class="min-w-0 flex-1 truncate text-sm font-bold hover:underline"><EmojiText :text="m.name ?? ''" :jumbo="false" /></RouterLink>
             <span v-if="m.role !== 'member'" class="text-xs text-ink/65">{{ m.role === 'owner' ? t('server.owner') : t('server.admin') }}</span>
             <Menu v-if="memberActions(m).length" :items="memberActions(m)" :label="t('server.manage', { name: m.name })" size="sm" />
           </li>
@@ -372,7 +372,7 @@ const serverMenu = computed(() => {
           <li v-for="u in requests" :key="u.id" class="flex items-center gap-3 rounded-lg p-2">
             <Avatar :user="avatarOf(u)" size="sm" decorative />
             <span class="flex min-w-0 flex-1 flex-col">
-              <RouterLink :to="`/directory/${u.id}`" class="truncate text-sm font-bold hover:underline">{{ displayName(u) }}</RouterLink>
+              <RouterLink :to="`/directory/${u.id}`" class="truncate text-sm font-bold hover:underline"><EmojiText :text="displayName(u) ?? ''" :jumbo="false" /></RouterLink>
               <span v-if="u.email || u.handle" class="truncate text-xs text-ink/65">{{ u.email || `@${u.handle}` }}</span>
             </span>
             <Button size="sm" variant="ghost" @click="answer(u, false)">{{ t('server.decline') }}</Button>

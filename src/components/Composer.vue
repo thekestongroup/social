@@ -2,12 +2,11 @@
 // Write something and attach pictures, GIFs, voice messages or videos. Files
 // upload as soon as they're picked, so sending is quick. Used for messages
 // (chats and channels) and posts.
-import { ChevronsDown, ChevronsUp, ImagePlus, Keyboard, SendHorizontal, Smile, Video, X } from '@lucide/vue'
-import { ActionList, Avatar, Button, Card, Emoji, emojiNamed, emojiSkin, InputTextArea, loadEmoji, Progress, searchEmoji, Spinner, useNotifications, type ActionListItem, type EmojiInfo } from '@thekestongroup/ui'
+import { ImagePlus, Keyboard, SendHorizontal, Smile, Video, X } from '@lucide/vue'
+import { ActionList, Avatar, Button, Card, Drawer, Emoji, emojiNamed, emojiSkin, InputRichText, loadEmoji, Progress, searchEmoji, Spinner, useNotifications, type ActionListItem, type EmojiInfo } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
 import { displayName } from '../lib/nicknames'
-import { caretOffset } from '../lib/caret'
 import { useKeyboard } from '../lib/keyboard'
 import { mentionAt } from '../lib/richtext'
 import { videoInfo } from '../lib/videoInfo'
@@ -126,13 +125,22 @@ function addGif(g: Gif) {
 // hands focus back to its button as it closes (Enter there would open it
 // again), so for a moment focus landing anywhere else comes here instead.
 const form = ref<HTMLFormElement>()
+// The message box: plain text with emoji drawn as Twemoji (InputRichText
+// plain). Its caret and changes are offsets into the text.
+const box = ref<InstanceType<typeof InputRichText>>()
+const caret = () => box.value?.selection() ?? { start: body.value.length, end: body.value.length }
+/** Replaces part of the text (keeps undo and the caret, after it). */
+function replace(start: number, end: number, text: string) {
+  if (box.value) box.value.replace(start, end, text)
+  else body.value = body.value.slice(0, start) + text + body.value.slice(end)
+}
 function backToWriting() {
-  const box = form.value?.querySelector('textarea')
-  if (!form.value || !box) return
-  box.focus()
+  const editable = box.value?.element()
+  if (!form.value || !editable) return
+  box.value?.focus()
   const el = form.value
   const redirect = (e: FocusEvent) => {
-    if (e.target !== box) box.focus()
+    if (!editable.contains(e.target as Node)) box.value?.focus()
     stop()
   }
   const stop = () => el.removeEventListener('focusin', redirect)
@@ -140,9 +148,15 @@ function backToWriting() {
   setTimeout(stop, 1000)
 }
 
-// "… is typing": tell the others now and then while writing.
+// "… is typing": tell the others now and then while writing. After each
+// change, look for :name: emoji and @mentions at the caret (once the
+// editor's done with the change).
 let lastTyping = 0
 function input(value: string) {
+  queueMicrotask(() => {
+    findMention()
+    void findEmoji()
+  })
   if (!props.typing || !value.trim() || Date.now() - lastTyping < 3000) return
   lastTyping = Date.now()
   props.typing()
@@ -178,28 +192,22 @@ async function submit() {
 
 // ── Emoji: from the picker, at the caret ───────────────────────────────
 function insertEmoji(e: string) {
-  const box = form.value?.querySelector('textarea')
-  const at = box?.selectionStart ?? body.value.length
-  const end = box?.selectionEnd ?? at
-  body.value = body.value.slice(0, at) + e + body.value.slice(end)
-  const pos = at + e.length
-  requestAnimationFrame(() => box?.setSelectionRange(pos, pos))
+  const { start, end } = caret()
+  replace(start, end, e)
 }
 
-// ── On a phone: emoji, GIFs and stickers in a panel where the keyboard
-// was, along the bottom of the screen above everything; the smiley swaps to
-// a keyboard to go back. The arrows make it taller.
+// ── On a phone: emoji, GIFs and stickers in a Drawer where the keyboard
+// was (not modal: the message box above still works); the smiley swaps to a
+// keyboard to go back. Its handle makes it the full height of the screen.
 const panel = ref(false)
 const tall = ref(false)
 function togglePanel() {
-  const box = form.value?.querySelector('textarea')
   if (panel.value) {
     panel.value = false
-    box?.focus()
+    box.value?.focus()
     return
   }
-  box?.blur()
-  tall.value = false
+  box.value?.blur()
   panel.value = true
 }
 // Typing again (tapping the box) brings the keyboard back instead.
@@ -208,14 +216,10 @@ function boxFocused() {
 }
 // The panel's delete key: takes off the last character (a whole emoji) before the caret.
 function backspace() {
-  const box = form.value?.querySelector('textarea')
-  const at = box?.selectionStart ?? body.value.length
-  const before = [...new Intl.Segmenter().segment(body.value.slice(0, at))]
-  const last = before.at(-1)
-  if (!last) return
-  const start = at - last.segment.length
-  body.value = body.value.slice(0, start) + body.value.slice(at)
-  requestAnimationFrame(() => box?.setSelectionRange(start, start))
+  const { start, end } = caret()
+  if (end > start) return replace(start, end, '')
+  const last = [...new Intl.Segmenter().segment(body.value.slice(0, start))].at(-1)
+  if (last) replace(start - last.segment.length, start, '')
 }
 function panelGif(g: Gif) {
   panel.value = false
@@ -229,21 +233,18 @@ const emojiMatches = ref<EmojiInfo[]>([])
 let colon: { start: number; query: string } | undefined
 let emojiList: EmojiInfo[] | undefined
 async function findEmoji() {
-  const box = form.value?.querySelector('textarea')
-  const cursor = box?.selectionStart ?? body.value.length
-  const before = body.value.slice(0, cursor)
   emojiList ??= await loadEmoji()
+  const cursor = caret().start
+  const before = body.value.slice(0, cursor)
   // A finished name: swap it for the emoji.
   const done = /(^|\s):([a-z0-9_+-]{2,}):$/i.exec(before)
   const named = done && emojiNamed(done[2]!)
-  if (done && named && box) {
+  if (done && named) {
     const start = cursor - done[2]!.length - 2
     const e = skinned(named)
-    body.value = body.value.slice(0, start) + e + body.value.slice(cursor)
+    replace(start, cursor, e)
     noteEmoji(e)
     emojiMatches.value = []
-    const pos = start + e.length
-    requestAnimationFrame(() => box.setSelectionRange(pos, pos))
     return
   }
   const m = /(^|\s):([a-z0-9_+-]{2,30})$/i.exec(before)
@@ -254,19 +255,14 @@ async function findEmoji() {
 const emojiItems = computed<ActionListItem[]>(() => emojiMatches.value.map((e) => ({ key: e.emoji, label: `:${e.names[0]}:` })))
 function pickEmoji(item: ActionListItem | undefined) {
   const e = emojiMatches.value.find((x) => x.emoji === item?.key)
-  const box = form.value?.querySelector('textarea')
-  if (!e || !colon || !box) return
+  if (!e || !colon) return
   const insert = skinned(e)
   const end = colon.start + 1 + colon.query.length
-  body.value = body.value.slice(0, colon.start) + insert + body.value.slice(end)
+  replace(colon.start, end, insert)
   noteEmoji(insert)
   emojiMatches.value = []
-  const pos = colon.start + insert.length
   colon = undefined
-  requestAnimationFrame(() => {
-    box.focus()
-    box.setSelectionRange(pos, pos)
-  })
+  box.value?.focus()
 }
 
 // ── @mentions: people to pick as you type @… ───────────────────────────
@@ -284,22 +280,19 @@ function placeSuggestions() {
   if (mention) placeAt(mention.start)
 }
 function placeAt(at: number) {
-  const box = boxWrap.value?.querySelector('textarea')
-  if (!box || !boxWrap.value) return
+  const c = box.value?.caretRect(at)
+  if (!c || !boxWrap.value) return
   const wrap = boxWrap.value.getBoundingClientRect()
-  const area = box.getBoundingClientRect()
-  const c = caretOffset(box, at)
-  const top = area.top - wrap.top + c.top
-  const left = Math.max(0, Math.min(area.left - wrap.left + c.left, wrap.width - 256))
-  const above = area.top + c.top > 280
+  const top = c.top - wrap.top
+  const left = Math.max(0, Math.min(c.left - wrap.left, wrap.width - 256))
+  const above = c.top > 280
   place.value = { top: above ? top - 4 : top + c.height + 4, left, above }
 }
 let mention: { start: number; query: string } | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let searchSeq = 0
 function findMention() {
-  const box = form.value?.querySelector('textarea')
-  mention = box ? mentionAt(body.value, box.selectionStart ?? body.value.length) : undefined
+  mention = box.value ? mentionAt(body.value, caret().start) : undefined
   clearTimeout(searchTimer)
   if (!mention || !mention.query) {
     suggestions.value = []
@@ -323,18 +316,13 @@ const suggestionItems = computed<ActionListItem[]>(() =>
 )
 function pickMention(item: ActionListItem | undefined) {
   const u = suggestions.value.find((p) => p.id === item?.key)
-  const box = form.value?.querySelector('textarea')
-  if (!u?.handle || !mention || !box) return
+  if (!u?.handle || !mention) return
   const insert = `@${u.handle} `
   const end = mention.start + 1 + mention.query.length
-  const pos = mention.start + insert.length
-  body.value = body.value.slice(0, mention.start) + insert + body.value.slice(end)
+  replace(mention.start, end, insert)
   suggestions.value = []
   mention = undefined
-  requestAnimationFrame(() => {
-    box.focus()
-    box.setSelectionRange(pos, pos)
-  })
+  box.value?.focus()
 }
 
 function keydown(e: KeyboardEvent) {
@@ -416,15 +404,16 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
     </ul>
     <slot name="above" />
     <div ref="boxWrap" class="relative">
-    <InputTextArea
+    <InputRichText
+      ref="box"
       v-model="body"
+      plain
       :label="label"
       hide-label
       :placeholder="placeholder"
       :max-length="maxLength"
       @keydown="keydown"
       @update:model-value="input"
-      @input="(findMention(), findEmoji())"
       @click="findMention"
       @focus="boxFocused"
     />
@@ -540,24 +529,14 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
       </div>
     </div>
     <div v-if="(suggestions.length || emojiMatches.length) && phone" class="h-11 shrink-0" aria-hidden="true" />
-    <!-- Phone: where the keyboard was (a space the same height keeps the box above it). -->
-    <template v-if="phone && panel">
-      <div :class="['shrink-0', tall ? 'h-[80dvh]' : 'h-[min(50dvh,26rem)]']" aria-hidden="true" />
-      <section
-        :aria-label="t('expressions.label')"
-        :class="[
-          'fixed inset-x-0 bottom-0 z-50 flex flex-col border-t border-ink/10 bg-surface-elevated px-3 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-ink shadow-xl animate-slide-in-bottom',
-          tall ? 'h-[80dvh]' : 'h-[min(50dvh,26rem)]',
-        ]"
-      >
-        <ExpressionTabs :start="'emoji'" :gifs="!!gifs" phone class="min-h-0 flex-1" @emoji="insertEmoji" @gif="panelGif" @backspace="backspace">
-          <template #end>
-            <Button variant="ghost" size="sm" square type="button" :aria-label="tall ? t('expressions.shorter') : t('expressions.taller')" :title="tall ? t('expressions.shorter') : t('expressions.taller')" @click="tall = !tall">
-              <ChevronsDown v-if="tall" /><ChevronsUp v-else />
-            </Button>
-          </template>
-        </ExpressionTabs>
-      </section>
+    <!-- Phone: where the keyboard was. A space as tall as the drawer's lower
+         height keeps the box above it; dragging its handle up makes it the
+         full height of the screen. -->
+    <template v-if="phone">
+      <div v-if="panel" class="h-[min(50dvh,26rem)] shrink-0" aria-hidden="true" />
+      <Drawer v-model:open="panel" v-model:expanded="tall" :title="t('expressions.label')" :modal="false">
+        <ExpressionTabs :start="'emoji'" :gifs="!!gifs" phone class="min-h-0 flex-1" @emoji="insertEmoji" @gif="panelGif" @backspace="backspace" />
+      </Drawer>
     </template>
   </form>
 </template>

@@ -2,7 +2,7 @@
 // A post in the feed (or a video or Short): who, when, what, and likes and
 // replies.
 import { Globe, Heart, Link2, MessageCircle, Trash2, Users } from '@lucide/vue'
-import { Avatar, Button, Card, ConfirmDialog, Menu, RelativeTime, Tooltip, useNotifications } from '@thekestongroup/ui'
+import { Avatar, Button, Card, ConfirmDialog, Menu, RelativeTime, Tooltip, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, type Post } from '../lib/api'
@@ -88,8 +88,8 @@ const more = computed(() => [
         </RouterLink>
         <div class="flex min-w-0 flex-1 flex-col">
           <p class="flex flex-wrap items-baseline gap-x-1.5">
-            <RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ displayName(post.author) }}</RouterLink>
-            <span v-if="outsider" class="text-sm text-ink/65">{{ post.author.organisation }}</span>
+            <RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(post.author) ?? ''" :jumbo="false" /></RouterLink>
+            <span v-if="outsider" class="text-sm text-ink/65"><EmojiText :text="post.author.organisation ?? ''" :jumbo="false" /></span>
           </p>
           <p class="flex items-center gap-1.5 text-sm text-ink/65">
             <RouterLink v-if="!standalone" :to="`/posts/${post.id}`" class="hover:underline focus-visible:outline-2 focus-visible:outline-focus">

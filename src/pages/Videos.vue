@@ -3,7 +3,7 @@
 // with replies.
 import { loadMedia } from '../lib/dataSaver'
 import { MonitorPlay, Upload } from '@lucide/vue'
-import { AsyncState, Avatar, Card, PageHeader, RelativeTime } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Card, PageHeader, RelativeTime, EmojiText } from '@thekestongroup/ui'
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import UploadVideo from '../components/UploadVideo.vue'
@@ -71,8 +71,8 @@ const length = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s
               <div class="flex gap-3 p-3">
                 <Avatar :user="avatarOf(v.author)" size="sm" decorative />
                 <div class="flex min-w-0 flex-col">
-                  <p class="line-clamp-2 font-bold group-hover:underline">{{ v.title }}</p>
-                  <p class="text-sm text-ink/65">{{ displayName(v.author) }} · <RelativeTime :date="v.createdAt" /></p>
+                  <p class="line-clamp-2 font-bold group-hover:underline"><EmojiText :text="v.title ?? ''" :jumbo="false" /></p>
+                  <p class="text-sm text-ink/65"><EmojiText :text="displayName(v.author) ?? ''" :jumbo="false" /> · <RelativeTime :date="v.createdAt" /></p>
                 </div>
               </div>
             </RouterLink>

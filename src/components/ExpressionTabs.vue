@@ -44,7 +44,8 @@ function pickEmoji(e: string) {
       :recent="frequentEmoji"
       :nav="phone ? 'bottom' : 'side'"
       :backspace="phone"
-      class="h-auto min-h-0 w-full max-w-none flex-1 [&>div:first-child]:px-0"
+      flush
+      class="h-auto min-h-0 w-full max-w-none flex-1"
       @pick="pickEmoji"
       @backspace="emit('backspace')"
     />

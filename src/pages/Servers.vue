@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Servers: groups with channels. Yours, ones you can join, and making one.
 import { Compass, Hash, Plus, Search } from '@lucide/vue'
-import { Button, Card, EmptyState, Input, InputTextArea, PageHeader, PageSection, Slideover, useNotifications } from '@thekestongroup/ui'
+import { Button, Card, EmptyState, Input, InputTextArea, PageHeader, PageSection, Slideover, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import JoinAccess from '../components/JoinAccess.vue'
@@ -86,8 +86,8 @@ const organisation = () => me.value?.organisation.name ?? ''
         <li v-for="s in servers" :key="s.id">
           <Card padding="md" class="h-full">
             <RouterLink :to="`/servers/${s.id}`" class="flex flex-col gap-1 focus-visible:outline-2 focus-visible:outline-focus">
-              <span class="font-bold hover:underline">{{ s.name }}</span>
-              <span v-if="s.description" class="line-clamp-2 text-sm text-ink/65">{{ s.description }}</span>
+              <span class="font-bold hover:underline"><EmojiText :text="s.name ?? ''" :jumbo="false" /></span>
+              <span v-if="s.description" class="line-clamp-2 text-sm text-ink/65"><EmojiText :text="s.description ?? ''" :jumbo="false" /></span>
               <span class="text-xs text-ink/65">{{ t('servers.members', s.members) }}</span>
             </RouterLink>
           </Card>
@@ -105,8 +105,8 @@ const organisation = () => me.value?.organisation.name ?? ''
           <li v-for="s in discover" :key="s.id">
             <Card padding="md" class="h-full">
               <div class="flex h-full flex-col gap-2">
-                <span class="font-bold">{{ s.name }}</span>
-                <span v-if="s.description" class="line-clamp-2 text-sm text-ink/65">{{ s.description }}</span>
+                <span class="font-bold"><EmojiText :text="s.name ?? ''" :jumbo="false" /></span>
+                <span v-if="s.description" class="line-clamp-2 text-sm text-ink/65"><EmojiText :text="s.description ?? ''" :jumbo="false" /></span>
                 <div class="mt-auto flex items-center justify-between">
                   <span class="text-xs text-ink/65">{{ s.requested ? t('servers.requested') : t('servers.members', s.members) }}</span>
                   <Button v-if="s.requested" size="sm" variant="ghost" @click="withdraw(s)">{{ t('servers.withdraw') }}</Button>

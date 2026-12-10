@@ -2,7 +2,7 @@
 // Shorts: short vertical videos, one screen each. The one in view plays.
 import { loadMedia } from '../lib/dataSaver'
 import { Clapperboard, Heart, MessageCircle, Upload } from '@lucide/vue'
-import { AsyncState, Avatar, Button, PageHeader } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Button, PageHeader, EmojiText } from '@thekestongroup/ui'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import UploadVideo from '../components/UploadVideo.vue'
@@ -85,9 +85,9 @@ async function posted(p: Post) {
             <div class="pointer-events-auto flex min-w-0 flex-1 flex-col gap-1">
               <RouterLink :to="`/directory/${s.author.id}`" class="flex items-center gap-2 font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus">
                 <Avatar :user="avatarOf(s.author)" size="xs" decorative />
-                {{ displayName(s.author) }}
+                <EmojiText :text="displayName(s.author) ?? ''" :jumbo="false" />
               </RouterLink>
-              <p v-if="s.body" class="line-clamp-3 text-sm">{{ s.body }}</p>
+              <p v-if="s.body" class="line-clamp-3 text-sm"><EmojiText :text="s.body ?? ''" :jumbo="false" /></p>
             </div>
             <div class="pointer-events-auto flex flex-col items-center gap-2">
               <Button variant="ghost" size="sm" square class="text-white" :aria-pressed="s.liked" :aria-label="t('shorts.like', { n: s.likes })" @click="like(s)">

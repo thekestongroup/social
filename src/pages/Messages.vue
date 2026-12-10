@@ -2,7 +2,7 @@
 // Messages: your chats (one-to-one and groups) on the left, the open one on
 // the right. New messages arrive live.
 import { ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
-import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications } from '@thekestongroup/ui'
+import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
@@ -218,10 +218,10 @@ function preview(c: Chat) {
             <PresenceDot v-else :user-id="others(c)[0]?.id"><Avatar :user="avatarOf(others(c)[0])" size="md" decorative /></PresenceDot>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="flex items-baseline justify-between gap-2">
-                <span :class="['truncate text-sm', c.unread ? 'font-bold' : 'font-medium']">{{ chatName(c) }}</span>
+                <span :class="['truncate text-sm', c.unread ? 'font-bold' : 'font-medium']"><EmojiText :text="chatName(c) ?? ''" :jumbo="false" /></span>
                 <RelativeTime :date="c.activeAt" class="shrink-0 text-xs text-ink/65" />
               </span>
-              <span :class="['truncate text-xs', c.unread ? 'text-ink' : 'text-ink/65']">{{ preview(c) }}</span>
+              <span :class="['truncate text-xs', c.unread ? 'text-ink' : 'text-ink/65']"><EmojiText :text="preview(c) ?? ''" :jumbo="false" /></span>
             </span>
             <span v-if="c.unread" class="rounded-full bg-red-fg px-1.5 text-xs font-bold text-white">{{ c.unread }}<span class="sr-only"> {{ t('chats.unread') }}</span></span>
           </RouterLink>
@@ -237,8 +237,8 @@ function preview(c: Chat) {
           <PresenceDot v-if="!chat.isGroup" :user-id="others(chat)[0]?.id"><Avatar :user="avatarOf(others(chat)[0])" size="sm" decorative /></PresenceDot>
           <div class="flex min-w-0 flex-1 flex-col">
             <h2 class="truncate font-bold">
-              <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="hover:underline">{{ chatName(chat) }}</RouterLink>
-              <template v-else>{{ chatName(chat) }}</template>
+              <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="hover:underline"><EmojiText :text="chatName(chat) ?? ''" :jumbo="false" /></RouterLink>
+              <template v-else><EmojiText :text="chatName(chat) ?? ''" :jumbo="false" /></template>
             </h2>
             <p v-if="chat.isGroup" class="text-xs text-ink/65">{{ t('chats.people', chat.members.length) }}</p>
             <PresenceText v-else :user-id="others(chat)[0]?.id" class="text-xs text-ink/65" />

@@ -2,7 +2,7 @@
 // Directory: everyone in your organisation, and (if it allows) people elsewhere
 // by their email address. Organisations only: a personal account goes home.
 import { Search, Users } from '@lucide/vue'
-import { AsyncState, Avatar, Card, Input, PageHeader } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Card, Input, PageHeader, EmojiText } from '@thekestongroup/ui'
 import { onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { api, type User } from '../lib/api'
@@ -59,7 +59,7 @@ const description = () =>
             <RouterLink :to="`/directory/${u.id}`" class="flex items-center gap-3 p-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus">
               <Avatar :user="avatarOf(u)" size="md" decorative />
               <span class="flex min-w-0 flex-col">
-                <span class="truncate font-bold">{{ displayName(u) }}</span>
+                <span class="truncate font-bold"><EmojiText :text="displayName(u) ?? ''" :jumbo="false" /></span>
                 <span class="truncate text-sm text-ink/65">{{ u.email || (u.handle ? `@${u.handle}` : u.personal ? t('people.personal') : u.organisation) }}</span>
               </span>
             </RouterLink>
