@@ -1,8 +1,15 @@
+<script lang="ts">
+import { ref as plainRef } from 'vue'
+// Whether the list shows your closed chats: kept while you open them (the
+// page is made afresh for each chat).
+const closedListShown = plainRef(false)
+</script>
+
 <script setup lang="ts">
 // Messages: your chats (one-to-one and groups) on the left, the open one on
 // the right. New messages arrive live.
 import { current as newest } from '../lib/profiles'
-import { ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
+import { Archive, ArchiveRestore, ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
 import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -186,15 +193,37 @@ async function leave() {
   await loadChats()
   void router.push('/messages')
 }
-const chatActions = computed(() =>
-  chat.value?.isGroup
+// Closing a chat: off the list (under Closed chats) until there's a new
+// message in it, or you open it again.
+const showClosed = closedListShown
+const shown = computed(() => chats.value.filter((c) => !!c.closed === showClosed.value))
+const closedCount = computed(() => chats.value.filter((c) => c.closed).length)
+async function setClosed(closed: boolean) {
+  if (!props.id) return
+  try {
+    await api.closeChat(props.id, closed)
+    await loadChats()
+    if (closed) void router.push('/messages')
+    else showClosed.value = false
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntClose'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+const listActions = computed(() => [
+  { label: closedCount.value ? t('chats.closedCount', { count: closedCount.value }) : t('chats.closed'), icon: Archive, onSelect: () => (showClosed.value = true) },
+])
+const chatActions = computed(() => [
+  ...(chat.value?.isGroup
     ? [
         { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => (adding.value = true) },
         { label: t('chats.rename'), icon: Pencil, onSelect: () => ((newName.value = chat.value?.name ?? ''), (renaming.value = true)) },
-        { label: t('chats.leave'), icon: LogOut, onSelect: leave },
       ]
-    : [],
-)
+    : []),
+  chat.value?.closed
+    ? { label: t('chats.reopen'), icon: ArchiveRestore, onSelect: () => void setClosed(false) }
+    : { label: t('chats.close'), icon: Archive, onSelect: () => void setClosed(true) },
+  ...(chat.value?.isGroup ? [{ label: t('chats.leave'), icon: LogOut, onSelect: leave }] : []),
+])
 const others = (c: Chat) => c.members.filter((m) => m.id !== me.value?.user.id)
 // Online dots for everyone you chat with one-to-one.
 watch(chats, (list) => watchPresence(list.filter((c) => !c.isGroup).map((c) => others(c)[0]?.id)), { immediate: true })
@@ -215,12 +244,21 @@ function preview(c: Chat) {
     <!-- The list of chats -->
     <aside :class="['flex w-full min-h-0 flex-col border-r border-ink/10 md:w-80 md:shrink-0', id && 'max-md:hidden']" :aria-label="t('chats.chats')">
       <div class="flex items-center justify-between gap-2 p-4">
-        <h1 tabindex="-1" class="text-xl font-bold outline-none">{{ t('titles.messages') }}</h1>
-        <Button size="sm" variant="primary" @click="starting = true"><MessageCirclePlus class="size-4" aria-hidden="true" /> {{ t('chats.new') }}</Button>
+        <template v-if="showClosed">
+          <Button variant="ghost" size="sm" square :aria-label="t('chats.backToChats')" :title="t('chats.backToChats')" @click="showClosed = false"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
+          <h1 tabindex="-1" class="flex-1 text-xl font-bold outline-none">{{ t('chats.closed') }}</h1>
+        </template>
+        <template v-else>
+          <h1 tabindex="-1" class="flex-1 text-xl font-bold outline-none">{{ t('titles.messages') }}</h1>
+          <Button size="sm" variant="primary" @click="starting = true"><MessageCirclePlus class="size-4" aria-hidden="true" /> {{ t('chats.new') }}</Button>
+          <Menu :items="listActions" :label="t('chats.more')" size="sm" />
+        </template>
       </div>
-      <EmptyState v-if="!chats.length" size="sm" :icon="MessagesSquare" :title="t('chats.none')" :description="t('chats.noneDescription')" class="p-4" />
+      <EmptyState v-if="showClosed && !shown.length" size="sm" :icon="Archive" :title="t('chats.noClosed')" :description="t('chats.noClosedDescription')" class="p-4" />
+      <EmptyState v-else-if="!shown.length && closedCount" size="sm" :icon="MessagesSquare" :title="t('chats.allClosed')" :description="t('chats.allClosedDescription')" class="p-4" />
+      <EmptyState v-else-if="!shown.length" size="sm" :icon="MessagesSquare" :title="t('chats.none')" :description="t('chats.noneDescription')" class="p-4" />
       <ul v-else class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
-        <li v-for="c in chats" :key="c.id">
+        <li v-for="c in shown" :key="c.id">
           <RouterLink
             :to="`/messages/${c.id}`"
             :aria-current="c.id === id ? 'page' : undefined"
@@ -255,7 +293,7 @@ function preview(c: Chat) {
             <p v-if="chat.isGroup" class="text-xs text-ink/65">{{ t('chats.people', chat.members.length) }}</p>
             <PresenceText v-else :user-id="others(chat)[0]?.id" class="text-xs text-ink/65" />
           </div>
-          <Menu v-if="chatActions.length" :items="chatActions" :label="t('chats.settings')" size="sm" />
+          <Menu :items="chatActions" :label="t('chats.settings')" size="sm" />
         </header>
         <div v-if="loading" class="flex flex-1 items-center justify-center"><Spinner :label="t('chats.loading')" /></div>
         <MessageList

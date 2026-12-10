@@ -557,6 +557,22 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }
 
+// POST /api/chats/{id}/close: off your list (under Closed chats) until
+// there's a new message; DELETE: back on it.
+func (a *API) closeChat(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	if err := a.st.CloseChat(r.Context(), id, c.user.ID, r.Method == http.MethodPost); err != nil {
+		storeError(w, r, err)
+		return
+	}
+	// Your other devices.
+	a.hub.Publish(r.Context(), live.Event{To: []string{c.user.ID}, Type: "chat", ChatID: id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *API) readChat(w http.ResponseWriter, r *http.Request, c *caller) {
 	id, ok := a.inChat(w, r, c)
 	if !ok {
