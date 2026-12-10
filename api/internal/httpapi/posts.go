@@ -261,6 +261,31 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 		f := float32(d)
 		duration = &f
 	}
+	// A voice message trimmed before it was sent (&from=&to=, in seconds):
+	// cut here, so only what's kept is stored.
+	var body io.Reader = http.MaxBytesReader(w, r.Body, max)
+	if kind == "voice" {
+		from, errFrom := strconv.ParseFloat(r.URL.Query().Get("from"), 64)
+		to, errTo := strconv.ParseFloat(r.URL.Query().Get("to"), 64)
+		if errFrom == nil && errTo == nil && from >= 0 && to-from >= 0.4 && to < 24*3600 {
+			if ffmpeg := ffmpegPath(); ffmpeg != "" {
+				ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+				data, err := media.Trim(ctx, ffmpeg, body, media.AudioExt(ct), from, to)
+				cancel()
+				if err != nil {
+					var tooBig *http.MaxBytesError
+					if errors.As(err, &tooBig) {
+						problem(w, http.StatusRequestEntityTooLarge, "too_large", "fileTooBig", fmt.Sprintf("Files can be up to %d MB.", max>>20), map[string]any{"mb": max >> 20})
+						return
+					}
+					slog.Info("trim", "error", err)
+					invalid(w, "trimFailed", "That recording couldn't be trimmed. Try again, or send it as it is.")
+					return
+				}
+				body = bytes.NewReader(data)
+			}
+		}
+	}
 	m := &store.Media{OwnerID: c.user.ID, Kind: kind, ContentType: ct, Duration: duration}
 	if kind == "video" {
 		// Processed after (internal/worker); it plays as it is until then.
@@ -270,7 +295,7 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	counted := &countingReader{r: http.MaxBytesReader(w, r.Body, max)}
+	counted := &countingReader{r: body}
 	if kind == "image" {
 		counted.head = make([]byte, 0, media.HeadSize)
 	}

@@ -103,6 +103,21 @@ const notificationsNote = computed(() =>
 )
 
 const accountUrl = computed(() => `${idUrl()}/account`)
+
+// Auto Continue Voice Notes: saved to their account.
+const autoContinueVoice = computed(() => me.value?.preferences?.autoContinueVoice ?? true)
+async function setAutoContinue(on: boolean) {
+  if (!me.value) return
+  const was = me.value.preferences
+  me.value.preferences = { ...was, autoContinueVoice: on }
+  try {
+    me.value.preferences = await api.setPreferences({ autoContinueVoice: on })
+    notify({ type: 'success', title: t('settings.saved') })
+  } catch (e) {
+    me.value.preferences = was
+    notify({ type: 'error', title: t('settings.couldntSave'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
 </script>
 
 <template>
@@ -156,6 +171,17 @@ const accountUrl = computed(() => `${idUrl()}/account`)
           hide-label
           :disabled="!!notificationsNote || switching"
           @update:model-value="(v: boolean) => toggleNotifications(v)"
+        />
+      </SettingsRow>
+    </Card>
+
+    <Card :title="t('settings.playback')" :description="t('settings.playbackDescription')">
+      <SettingsRow :label="t('settings.autoContinueVoice.label')" :description="t('settings.autoContinueVoice.helper')">
+        <Switch
+          :model-value="autoContinueVoice"
+          :label="t('settings.autoContinueVoice.label')"
+          hide-label
+          @update:model-value="(v: boolean) => setAutoContinue(v)"
         />
       </SettingsRow>
     </Card>

@@ -53,11 +53,18 @@ export interface Organisation {
   personal: boolean
 }
 
+export interface Preferences {
+  /** Voice messages one after another play on by themselves. */
+  autoContinueVoice: boolean
+}
+
 export interface Me {
   user: User
   organisation: Organisation
   /** They said "No, don't ask me again" to turning notifications on. */
   noNotificationPrompt?: boolean
+  /** Their own choices for how the app works. */
+  preferences?: Preferences
   /**
    * What they can do, from their organisation's settings (Keston Admin →
    * Apps → Keston Social). editWindow: seconds after sending that a message
@@ -378,6 +385,7 @@ export const api = {
   person: (id: string) => call<Person>('GET', `/people/${id}`),
   follow: (id: string, on: boolean) => call<Person['follows']>('PUT', `/people/${id}/follow`, { on }),
   privacy: () => call<Privacy>('GET', '/me/privacy'),
+  setPreferences: (change: Partial<Preferences>) => call<Preferences>('PUT', '/me/preferences', change),
   setPrivacy: (change: Partial<Omit<Privacy, 'personal'>>) => call<Privacy>('PUT', '/me/privacy', change),
   /** ask: false is "No, don't ask me again" to turning notifications on, on every device. */
   setNotificationPrompt: (ask: boolean) => call<void>('PUT', '/me/notification-prompt', { ask }),
@@ -459,10 +467,11 @@ export const api = {
   uploadPart: (id: string, n: number, part: Blob, progress?: (loaded: number) => void, signal?: AbortSignal) =>
     sendPart(`/api/uploads/${id}/parts/${n}`, part, progress, signal),
   completeUpload: (id: string) => call<Attachment & { id: string }>('POST', `/uploads/${id}/complete`),
-  upload: (kind: 'image' | 'voice' | 'video', file: Blob, info: { duration?: number; width?: number; height?: number } = {}) =>
+  /** `trim`: a voice message's part to keep, [from, to] in seconds (the server cuts it). */
+  upload: (kind: 'image' | 'voice' | 'video', file: Blob, info: { duration?: number; width?: number; height?: number; trim?: [number, number] } = {}) =>
     call<Attachment & { id: string }>(
       'POST',
-      `/media${q({ kind, duration: info.duration ? info.duration.toFixed(1) : undefined, width: info.width ? String(info.width) : undefined, height: info.height ? String(info.height) : undefined })}`,
+      `/media${q({ kind, duration: info.duration ? info.duration.toFixed(1) : undefined, width: info.width ? String(info.width) : undefined, height: info.height ? String(info.height) : undefined, from: info.trim ? info.trim[0].toFixed(2) : undefined, to: info.trim ? info.trim[1].toFixed(2) : undefined })}`,
       file,
       {
         headers: { 'Content-Type': file.type.split(';')[0] || 'application/octet-stream' },

@@ -193,6 +193,18 @@ func (s *Store) NoNotificationPrompt(ctx context.Context, userID string) (bool, 
 	return no, notFound(err)
 }
 
+// AutoContinueVoice: voice messages one after another play on by themselves.
+func (s *Store) AutoContinueVoice(ctx context.Context, userID string) (bool, error) {
+	var on bool
+	err := s.DB.QueryRow(ctx, `SELECT auto_continue_voice FROM users WHERE id = $1`, userID).Scan(&on)
+	return on, notFound(err)
+}
+
+func (s *Store) SetAutoContinueVoice(ctx context.Context, userID string, on bool) error {
+	_, err := s.DB.Exec(ctx, `UPDATE users SET auto_continue_voice = $2 WHERE id = $1`, userID, on)
+	return err
+}
+
 func (s *Store) SetNoNotificationPrompt(ctx context.Context, userID string, no bool) error {
 	_, err := s.DB.Exec(ctx, `UPDATE users SET no_notification_prompt = $2 WHERE id = $1`, userID, no)
 	return err
