@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Messages in a chat or a channel, oldest at the top. The list stays at the
 // bottom as messages arrive, unless you've scrolled up to read.
-import { Check, CheckCheck, Copy, Link2, Pencil, Smile, Trash2 } from '@lucide/vue'
+import { Check, CheckCheck, Copy, CornerUpLeft, Link2, Pencil, Reply, Smile, Trash2 } from '@lucide/vue'
 import { Avatar, Button, ConfirmDialog, ContextMenu, Emoji, EmojiPicker, InputRichText, Menu, RelativeTime, useNotifications, type ContextMenuItem, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -33,7 +33,7 @@ const props = defineProps<{
   /** Where this chat or channel is (e.g. /messages/<id>), for links to its messages. */
   link: string
 }>()
-const emit = defineEmits<{ older: []; changed: [m: Message]; removed: [id: string] }>()
+const emit = defineEmits<{ older: []; changed: [m: Message]; removed: [id: string]; reply: [m: Message] }>()
 const { notify } = useNotifications()
 
 // Reacting from the hover button: through the message's reactions row if it
@@ -210,6 +210,15 @@ async function copyLink(m: Message) {
 const route = useRoute()
 const target = computed(() => (typeof route.query.message === 'string' ? route.query.message : undefined))
 const lit = ref<string>()
+// A reply's quote: to the message it replies to, lit up for a moment (if
+// it's loaded; older ones aren't).
+function goTo(id: string) {
+  const el = document.getElementById(`message-${id}`)
+  if (!el) return
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  lit.value = id
+  setTimeout(() => lit.value === id && (lit.value = undefined), 2500)
+}
 let found: string | undefined
 let tries = 0
 watch(
@@ -232,6 +241,8 @@ watch(
 function actions(m: Message) {
   const mine = m.author?.id === me.value?.user.id
   const items = []
+  // Reply: the message box quotes it.
+  if (!m.deleted) items.push({ label: t('messages.reply'), icon: Reply, group: 'edit' as const, onSelect: () => emit('reply', m) })
   // Edit, if their organisation lets them; turned off once it's too late.
   if (mine && !m.deleted && me.value?.can.edit) {
     const old = tooOld(m)
@@ -341,6 +352,19 @@ function startsGroup(i: number) {
           <Button size="sm" variant="primary" type="submit">{{ t('common.save') }}</Button>
         </form>
         <template v-else>
+          <!-- The message it replies to: who, and the start of it. Goes to it. -->
+          <button
+            v-if="m.replyTo"
+            type="button"
+            class="flex min-w-0 items-center gap-1.5 self-start rounded text-left text-xs text-ink/65 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+            :aria-label="t('messages.replyingToLabel', { name: m.replyTo.authorName || t('people.deleted') })"
+            @click="goTo(m.replyTo.id)"
+          >
+            <CornerUpLeft class="size-3.5 shrink-0" aria-hidden="true" />
+            <span class="shrink-0 font-bold">{{ m.replyTo.authorName || t('people.deleted') }}</span>
+            <span v-if="m.replyTo.deleted" class="truncate italic">{{ t('messages.wasDeleted') }}</span>
+            <span v-else class="truncate"><EmojiText :text="m.replyTo.body || t('messages.attachment')" :jumbo="false" /></span>
+          </button>
           <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" jumbo /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
           <Attachments :items="m.attachments" :message="m" :group="group || !!m.channelId" compact />
           <Reactions
@@ -378,6 +402,7 @@ function startsGroup(i: number) {
           <Emoji :emoji="e" decorative class="size-[1.125rem]" />
         </Button>
         <ReactionPicker @pick="(e) => react(m, e)" />
+        <Button variant="ghost" size="sm" square :aria-label="t('messages.reply')" :title="t('messages.reply')" @click="emit('reply', m)"><Reply /></Button>
         <Button v-if="mayEdit(m)" variant="ghost" size="sm" square :aria-label="t('messages.edit')" :title="t('messages.edit')" @click="edit(m)"><Pencil /></Button>
         <Menu v-if="actions(m).length" :items="actions(m)" :label="t('messages.more')" size="sm" />
       </div>

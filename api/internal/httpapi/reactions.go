@@ -92,6 +92,7 @@ func (a *API) reactToMessage(w http.ResponseWriter, r *http.Request, c *caller) 
 		return
 	}
 	a.hub.Publish(r.Context(), e)
+	a.notifyReaction(r.Context(), c, m, emoji, r.Method == http.MethodPut)
 	writeJSON(w, http.StatusOK, nonNilReactions(a.reactions(r.Context(), store.OnMessages, []string{m.ID}, c.user.ID)[m.ID]))
 }
 

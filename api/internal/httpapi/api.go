@@ -99,6 +99,9 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/chats/{id}/messages", a.chatMessages)
 	h("POST /api/chats/{id}/messages", a.sendChatMessage)
 	h("POST /api/chats/{id}/read", a.readChat)
+	h("GET /api/notifications", a.notifications)
+	h("POST /api/notifications/read", a.readNotifications)
+	h("DELETE /api/notifications", a.clearNotifications)
 	h("POST /api/chats/{id}/typing", a.chatTyping)
 
 	h("GET /api/servers", a.servers)

@@ -193,15 +193,30 @@ type Message struct {
 	Reactions []Reaction `json:"reactions"`
 	// Voice messages: how much of them people have heard (as viewer may see).
 	Listens []Listen `json:"listens,omitempty"`
+	// The message this one replies to (a quote of it), if any.
+	ReplyTo *Reply `json:"replyTo,omitempty"`
+}
+
+// Reply: the message one replies to, as a quote: who wrote it and the start
+// of what they wrote (or that it was a picture, voice message…).
+type Reply struct {
+	ID          string `json:"id"`
+	AuthorID    string `json:"authorId,omitempty"`
+	AuthorName  string `json:"authorName,omitempty"`
+	Body        string `json:"body"`
+	Attachments bool   `json:"attachments,omitempty"`
+	Deleted     bool   `json:"deleted,omitempty"`
 }
 
 const messageColumns = `m.id, m.chat_id, m.channel_id, m.body, m.attachments, m.created_at, m.edited_at, m.deleted_at IS NOT NULL, m.mentions::text[],
-	u.id, u.organisation_id, u.name, u.handle, u.email, u.picture, o.name, o.personal`
+	u.id, u.organisation_id, u.name, u.handle, u.email, u.picture, o.name, o.personal,
+	rm.id, ru.id, ru.name, left(rm.body, 200), coalesce(rm.attachments <> '[]', false), rm.deleted_at IS NOT NULL`
 
 // messages: newest first, before a time (nil: the newest).
 func (s *Store) messages(ctx context.Context, where string, id string, before *time.Time, limit int) ([]Message, error) {
 	rows, err := s.DB.Query(ctx, `SELECT `+messageColumns+` FROM messages m
 		LEFT JOIN users u ON u.id = m.author_id LEFT JOIN organisations o ON o.id = u.organisation_id
+		LEFT JOIN messages rm ON rm.id = m.reply_to LEFT JOIN users ru ON ru.id = rm.author_id
 		WHERE `+where+` AND ($2::timestamptz IS NULL OR m.created_at < $2)
 		ORDER BY m.created_at DESC LIMIT $3`, id, before, limit)
 	if err != nil {
@@ -211,8 +226,23 @@ func (s *Store) messages(ctx context.Context, where string, id string, before *t
 		var m Message
 		var uid, org, name, handle, email, pic, orgName *string
 		var personal *bool
+		var rid, ruid, runame, rbody *string
+		var ratt, rdel bool
 		err := r.Scan(&m.ID, &m.ChatID, &m.ChannelID, &m.Body, &m.Attachments, &m.CreatedAt, &m.EditedAt, &m.Deleted, &m.MentionIDs,
-			&uid, &org, &name, &handle, &email, &pic, &orgName, &personal)
+			&uid, &org, &name, &handle, &email, &pic, &orgName, &personal,
+			&rid, &ruid, &runame, &rbody, &ratt, &rdel)
+		if rid != nil {
+			m.ReplyTo = &Reply{ID: *rid, Attachments: ratt, Deleted: rdel}
+			if ruid != nil {
+				m.ReplyTo.AuthorID, m.ReplyTo.AuthorName = *ruid, *runame
+			}
+			if rbody != nil && !rdel {
+				m.ReplyTo.Body = *rbody
+			}
+			if rdel {
+				m.ReplyTo.Attachments = false
+			}
+		}
 		if uid != nil {
 			m.Author = &User{ID: *uid, OrganisationID: *org, Name: *name, Picture: *pic, Organisation: *orgName,
 				Personal: *personal}
@@ -248,15 +278,18 @@ func (s *Store) MessageByID(ctx context.Context, id string) (*Message, error) {
 
 // AddMessage posts a message in a chat (chatID) or a channel (channelID).
 func (s *Store) AddMessage(ctx context.Context, chatID, channelID *string, authorID, body string,
-	attachments json.RawMessage, mentions []string) (*Message, error) {
+	attachments json.RawMessage, mentions []string, replyTo string) (*Message, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	if err := tx.QueryRow(ctx, `INSERT INTO messages (chat_id, channel_id, author_id, body, attachments, mentions)
-		VALUES ($1, $2, $3, $4, $5, $6::uuid[]) RETURNING id`, chatID, channelID, authorID, body, attachments, nonNil(mentions)).Scan(&id); err != nil {
+	// A reply only to a message in the same chat or channel (anything else: not a reply).
+	if err := tx.QueryRow(ctx, `INSERT INTO messages (chat_id, channel_id, author_id, body, attachments, mentions, reply_to)
+		VALUES ($1, $2, $3, $4, $5, $6::uuid[], (SELECT id FROM messages WHERE id = nullif($7, '')::uuid
+			AND chat_id IS NOT DISTINCT FROM $1 AND channel_id IS NOT DISTINCT FROM $2)) RETURNING id`,
+		chatID, channelID, authorID, body, attachments, nonNil(mentions), replyTo).Scan(&id); err != nil {
 		return nil, err
 	}
 	if chatID != nil {

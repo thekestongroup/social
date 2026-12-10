@@ -102,6 +102,8 @@ export interface NotificationWords {
   from: string
   mentioned: string
   mentionedIn: string
+  repliedIn: string
+  reacted: string
   attachments: Record<'picture' | 'video' | 'voice' | 'gif', string>
 }
 

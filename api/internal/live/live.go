@@ -19,7 +19,7 @@ const channel = "keston_social"
 // what changed itself, so events stay small.
 type Event struct {
 	To   []string `json:"to"`
-	Type string   `json:"type"` // message, chat, server, typing, presence, read, listen, profile
+	Type string   `json:"type"` // message, chat, server, typing, presence, read, listen, profile, notification
 	// Where: the chat, or the server and channel.
 	ChatID    string `json:"chatId,omitempty"`
 	ServerID  string `json:"serverId,omitempty"`

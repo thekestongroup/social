@@ -384,7 +384,12 @@
     "actions": "Message actions",
     "from": "Message from {name}",
     "copyText": "Copy text",
-    "textCopied": "Text copied"
+    "textCopied": "Text copied",
+    "reply": "Reply",
+    "replyingTo": "Replying to",
+    "replyingToLabel": "Replying to {name}. Go to their message",
+    "stopReplying": "Stop replying",
+    "attachment": "Attachment"
   },
   "server": {
     "couldntAddChannel": "Couldn't add the channel",
@@ -553,7 +558,10 @@
       "picture": "Sent a picture",
       "video": "Sent a video",
       "voice": "Sent a voice message",
-      "gif": "Sent a GIF"
+      "gif": "Sent a GIF",
+      "replied": "{name} replied to you",
+      "repliedIn": "{name} replied to you in {where}",
+      "reacted": "{name} reacted {emoji} to your message"
     },
     "prompt": {
       "title": "Don’t miss out",
@@ -563,6 +571,10 @@
       "showMe": "Show me how",
       "notNow": "Not now",
       "never": "Don’t ask again"
+    },
+    "bell": {
+      "newMessages": "{count} new message | {count} new messages",
+      "open": "Open"
     }
   },
   "expressions": {
