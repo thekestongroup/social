@@ -7,8 +7,12 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { Plugin, ResolvedConfig } from 'vite'
 
-/** Files that needn't be kept: maps, and .woff (every browser that can install the app uses .woff2). */
-const skip = (f: string) => f.endsWith('.map') || f.endsWith('.woff') || f === 'sw.js'
+/**
+ * Files that needn't be kept up front: maps, .woff (every browser that can
+ * install the app uses .woff2), and the emoji pictures (thousands; each is
+ * kept the first time it's shown, see sw.js).
+ */
+const skip = (f: string) => f.endsWith('.map') || f.endsWith('.woff') || f === 'sw.js' || f.startsWith('emoji/')
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

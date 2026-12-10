@@ -1,6 +1,8 @@
 <script setup lang="ts">
-// What someone wrote, with @mentions linking to profiles (only the people it
+// What someone wrote, with emoji drawn as Twemoji (the same on every
+// device), @mentions linking to profiles (only the people it
 // really mentions: the API says who) and #hashtags to their posts.
+import { EmojiText } from '@thekestongroup/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { User } from '../lib/api'
@@ -8,7 +10,8 @@ import { displayName, nicknames } from '../lib/nicknames'
 import { parse } from '../lib/richtext'
 import { me } from '../lib/session'
 
-const props = defineProps<{ text: string; mentions?: User[] }>()
+// jumbo: a message of only emoji is drawn big, like Discord.
+const props = defineProps<{ text: string; mentions?: User[]; jumbo?: boolean }>()
 
 const parts = computed(() => {
   const byHandle = new Map((props.mentions ?? []).filter((u) => u.handle).map((u) => [u.handle!, u]))
@@ -30,6 +33,6 @@ const label = (u: User, written: string) => (nicknames.value[u.id] ? `@${display
       >{{ label(p.user, p.text) }}</RouterLink
     >
     <RouterLink v-else-if="p.kind === 'tag'" :to="`/tags/${encodeURIComponent(p.tag)}`" class="text-blue-fg hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ p.text }}</RouterLink>
-    <template v-else>{{ p.text }}</template>
+    <EmojiText v-else :text="p.text" :jumbo="jumbo && parts.length === 1" />
   </template>
 </template>

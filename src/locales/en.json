@@ -85,11 +85,29 @@
     "search": "Search GIFs",
     "searchPlaceholder": "Search GIPHY",
     "gifs": "GIFs",
-    "results": "Results",
-    "trending": "Trending",
     "favourites": "Favourites",
     "loading": "Loading GIFs",
-    "poweredBy": "Powered By GIPHY"
+    "poweredBy": "Powered By GIPHY",
+    "searchStickers": "Search stickers",
+    "noStickers": "No stickers found.",
+    "trendingGifs": "Trending GIFs",
+    "searchStickersPlaceholder": "Search GIPHY stickers",
+    "categories": {
+      "hello": "hello",
+      "lol": "lol",
+      "love": "love",
+      "happyBirthday": "happy birthday",
+      "thankYou": "thank you",
+      "excited": "excited",
+      "yes": "yes",
+      "no": "no",
+      "sorry": "sorry",
+      "happy": "happy",
+      "sad": "sad",
+      "thumbsUp": "thumbs up",
+      "scared": "scared",
+      "bye": "bye"
+    }
   },
   "errors": {
     "signingIn": "Signing you in…",
@@ -318,7 +336,8 @@
     "addPictures": "Add pictures",
     "addVideo": "Add a video",
     "send": "Send",
-    "mentionSuggestions": "People to mention"
+    "mentionSuggestions": "People to mention",
+    "emojiSuggestions": "Emoji"
   },
   "messages": {
     "couldntEdit": "Couldn't edit that",
@@ -517,5 +536,17 @@
       "notNow": "Not now",
       "never": "Don’t ask again"
     }
+  },
+  "expressions": {
+    "label": "GIFs, stickers and emoji",
+    "gifs": "GIFs",
+    "stickers": "Stickers",
+    "emoji": "Emoji",
+    "addSticker": "Add a sticker",
+    "addEmoji": "Add an emoji",
+    "open": "Emoji, GIFs and stickers",
+    "keyboard": "Back to the keyboard",
+    "taller": "Make taller",
+    "shorter": "Make shorter"
   }
 }

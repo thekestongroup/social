@@ -19,14 +19,14 @@ interface GiphyResult {
   images?: { fixed_width?: GiphyImage; downsized_medium?: GiphyImage }
 }
 
-/** What's trending, or a search. */
-export async function searchGifs(query: string, signal?: AbortSignal): Promise<Gif[]> {
+/** What's trending, or a search: GIFs, or stickers (GIFs with see-through backgrounds). */
+export async function searchGifs(query: string, signal?: AbortSignal, stickers = false, limit = 24): Promise<Gif[]> {
   const giphy = me.value?.giphy
   if (!giphy) throw new Error(t('gifs.notSetUp'))
   const q = query.trim()
-  const params = new URLSearchParams({ api_key: giphy.key, limit: '24', rating: giphy.rating, bundle: 'messaging_non_clips' })
+  const params = new URLSearchParams({ api_key: giphy.key, limit: String(limit), rating: giphy.rating, bundle: 'messaging_non_clips' })
   if (q) params.set('q', q.slice(0, 50))
-  const res = await fetch(`https://api.giphy.com/v1/gifs/${q ? 'search' : 'trending'}?${params}`, { signal })
+  const res = await fetch(`https://api.giphy.com/v1/${stickers ? 'stickers' : 'gifs'}/${q ? 'search' : 'trending'}?${params}`, { signal })
   if (res.status === 429) throw new Error(t('gifs.tooManySearches'))
   if (!res.ok) throw new Error(t('gifs.couldntLoad'))
   const { data } = (await res.json()) as { data: GiphyResult[] }
@@ -36,4 +36,17 @@ export async function searchGifs(query: string, signal?: AbortSignal): Promise<G
     if (!full?.url) return []
     return [{ url: full.url, preview: preview?.url ?? full.url, width: Number(full.width) || 0, height: Number(full.height) || 0, title: d.title ?? '' }]
   })
+}
+
+// The picture behind each category tile: the top GIF for it, looked up once
+// while the app's open (in memory only).
+const covers = new Map<string, Promise<Gif | undefined>>()
+/** The top GIF for a search (or what's trending, for ''), for a category tile. */
+export function gifCover(query: string): Promise<Gif | undefined> {
+  let p = covers.get(query)
+  if (!p) {
+    p = searchGifs(query, undefined, false, 1).then((g) => g[0]).catch(() => (covers.delete(query), undefined))
+    covers.set(query, p)
+  }
+  return p
 }

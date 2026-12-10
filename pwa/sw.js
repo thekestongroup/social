@@ -15,6 +15,8 @@ const FILES = __FILES__
 const CACHE = `${NAME}-${VERSION}`
 const CONFIG = `${NAME}-config`
 const WORDS = `${NAME}-words`
+// Emoji pictures (Twemoji), kept as they're first shown, for every version.
+const EMOJI = `${NAME}-emoji`
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -26,7 +28,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(`${NAME}-`) && k !== CACHE && k !== CONFIG && k !== WORDS).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(`${NAME}-`) && k !== CACHE && k !== CONFIG && k !== WORDS && k !== EMOJI).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })
@@ -55,6 +57,22 @@ self.addEventListener('fetch', (event) => {
           return res
         })
         .catch(() => caches.open(CONFIG).then((c) => c.match('/config.json')).then((r) => r || Response.error())),
+    )
+    return
+  }
+
+  if (url.pathname.startsWith('/emoji/')) {
+    event.respondWith(
+      caches.open(EMOJI).then((c) =>
+        c.match(url.pathname).then(
+          (hit) =>
+            hit ||
+            fetch(req).then((res) => {
+              if (res.ok) c.put(url.pathname, res.clone())
+              return res
+            }),
+        ),
+      ),
     )
     return
   }

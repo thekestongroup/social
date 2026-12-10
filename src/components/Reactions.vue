@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Emoji reactions under a message or a reply: each one used, with how many,
 // pressed if it's yours (tap to add or take back), and a button to add one.
-import { Button, useNotifications } from '@thekestongroup/ui'
+import { Button, Emoji, useNotifications } from '@thekestongroup/ui'
 import { useI18n } from 'vue-i18n'
 import type { Reaction } from '../lib/api'
 import ReactionPicker from './ReactionPicker.vue'
@@ -51,7 +51,7 @@ async function toggle(emoji: string) {
       :class="r.mine ? 'border-accent text-accent-fg' : 'border-ink/10'"
       @click="toggle(r.emoji)"
     >
-      <span aria-hidden="true">{{ r.emoji }} {{ r.count }}</span>
+      <span class="inline-flex items-center gap-1" aria-hidden="true"><Emoji :emoji="r.emoji" decorative class="size-4" />{{ r.count }}</span>
     </Button>
     <ReactionPicker v-if="!noAdd" @pick="toggle" />
   </div>
