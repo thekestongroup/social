@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// Find and pick people: everyone in your organisation, and people elsewhere
-// (by their email address) if your organisation allows it.
+// Find and pick people: by name, @username or email address (people
+// elsewhere if your organisation allows it). Like any search list: the top
+// one's picked with Enter, ↑ and ↓ move, or click one.
 import { Check, Search } from '@lucide/vue'
 import { Avatar, Input, Spinner, EmojiText } from '@thekestongroup/ui'
-import { onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { api, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import { displayName } from '../lib/nicknames'
@@ -31,6 +32,21 @@ watch(query, () => {
   clearTimeout(timer)
   timer = setTimeout(search, 250)
 })
+// Which one Enter picks: the top one, until ↑ or ↓ moves it.
+const active = ref(0)
+watch(results, () => (active.value = 0))
+function key(e: KeyboardEvent) {
+  const n = results.value.length
+  if (!n) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    active.value = (active.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+    nextTick(() => document.getElementById(`person-${results.value[active.value].id}`)?.scrollIntoView({ block: 'nearest' }))
+  } else if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault()
+    toggle(results.value[active.value])
+  }
+}
 onMounted(search)
 
 const isSelected = (u: User) => selected.value.some((s) => s.id === u.id)
@@ -44,20 +60,27 @@ function toggle(u: User) {
     <Input
       v-model="query"
       :label="t('people.find')"
-      :helper="me?.can.outside && !ownOnly ? t(me.organisation.personal ? 'people.findHelperPersonal' : 'people.findHelper') : undefined"
+      :helper="t(me?.organisation.personal ? 'people.findHelperPersonal' : 'people.findHelper')"
       autocomplete="off"
+      role="combobox"
+      aria-autocomplete="list"
+      :aria-expanded="results.length > 0"
+      aria-controls="people-results"
+      :aria-activedescendant="results[active] ? `person-${results[active].id}` : undefined"
+      @keydown="key"
     >
       <template #leading><Search /></template>
     </Input>
     <div v-if="loading && !results.length" class="flex justify-center p-4"><Spinner :label="t('people.searching')" /></div>
     <p v-else-if="!results.length" class="text-sm text-ink/65">{{ t('people.noOne') }}</p>
-    <ul v-else class="flex flex-col" :aria-label="t('people.people')">
-      <li v-for="u in results" :key="u.id">
+    <ul v-else id="people-results" role="listbox" aria-multiselectable="true" class="flex flex-col" :aria-label="t('people.people')">
+      <li v-for="(u, i) in results" :id="`person-${u.id}`" :key="u.id" role="option" :aria-selected="isSelected(u)">
         <button
           type="button"
-          :aria-pressed="isSelected(u)"
-          class="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+          tabindex="-1"
+          :class="['flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', i === active && 'bg-hover']"
           @click="toggle(u)"
+          @mousemove="active = i"
         >
           <Avatar :user="avatarOf(u)" size="sm" decorative />
           <span class="flex min-w-0 flex-1 flex-col">

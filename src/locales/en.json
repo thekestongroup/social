@@ -29,8 +29,8 @@
     "someone": "Someone",
     "personal": "Personal account",
     "find": "Find people",
-    "findHelper": "Search your organisation by name, username or email, personal accounts by name or username, and other organisations by email address.",
-    "findHelperPersonal": "Search by name or username. Find people at organisations by their email address.",
+    "findHelper": "Type someone’s name, {'@'}username or email address. ↑ and ↓ to move, Enter to pick.",
+    "findHelperPersonal": "Type someone’s {'@'}username or email address. ↑ and ↓ to move, Enter to pick.",
     "searching": "Searching",
     "noOne": "No one found.",
     "people": "People"
