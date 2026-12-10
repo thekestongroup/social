@@ -226,8 +226,28 @@ func (a *API) mentions(ctx context.Context, c *caller, body string) []string {
 	return ids
 }
 
-// mentionsIn: those a server message @mentions: anyone in the server, and
-// others the sender may mention anywhere (members: the server's).
+// membersOf: who's in a chat, or in a channel's server (as a set), for
+// mentionsIn.
+func (a *API) membersOf(ctx context.Context, chatID, channelID *string) map[string]string {
+	var ids []string
+	switch {
+	case chatID != nil:
+		ids, _ = a.st.ChatMemberIDs(ctx, *chatID)
+	case channelID != nil:
+		if ch, err := a.st.Channel(ctx, *channelID); err == nil {
+			ids, _ = a.st.ServerMemberIDs(ctx, ch.ServerID)
+		}
+	}
+	set := make(map[string]string, len(ids))
+	for _, id := range ids {
+		set[id] = ""
+	}
+	return set
+}
+
+// mentionsIn: those a message @mentions: anyone in its chat or server
+// (whatever their mention settings), and others the sender may mention
+// anywhere (members: those in the chat or server).
 func (a *API) mentionsIn(ctx context.Context, c *caller, body string, members map[string]string) []string {
 	handles := text.Mentions(body)
 	if len(handles) == 0 {
@@ -525,7 +545,7 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	if !ok {
 		return
 	}
-	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att, a.mentions(r.Context(), c, body), replyTo)
+	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att, a.mentionsIn(r.Context(), c, body, a.membersOf(r.Context(), &id, nil)), replyTo)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -1169,7 +1189,7 @@ func (a *API) editMessage(w http.ResponseWriter, r *http.Request, c *caller) {
 		invalid(w, "messageTooLong", "Messages can be up to 4,000 characters.")
 		return
 	}
-	if err := a.st.EditMessage(r.Context(), m.ID, c.user.ID, body, a.mentions(r.Context(), c, body)); err != nil {
+	if err := a.st.EditMessage(r.Context(), m.ID, c.user.ID, body, a.mentionsIn(r.Context(), c, body, a.membersOf(r.Context(), m.ChatID, m.ChannelID))); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			forbidden(w, "editOwn", "You can only edit your own messages.")
 			return
