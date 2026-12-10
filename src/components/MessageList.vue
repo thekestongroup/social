@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Messages in a chat or a channel, oldest at the top. The list stays at the
 // bottom as messages arrive, unless you've scrolled up to read.
-import { Check, CheckCheck, Link2, Pencil, Trash2 } from '@lucide/vue'
-import { Avatar, Button, ConfirmDialog, Emoji, Input, Menu, RelativeTime, useNotifications } from '@thekestongroup/ui'
+import { Check, CheckCheck, Copy, Link2, Pencil, Smile, Trash2 } from '@lucide/vue'
+import { Avatar, Button, ConfirmDialog, ContextMenu, Emoji, EmojiPicker, InputRichText, Menu, RelativeTime, useNotifications, type ContextMenuItem, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { api, type Message, type Read, type User } from '../lib/api'
@@ -10,7 +10,8 @@ import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
 import MessageSheet from './MessageSheet.vue'
 import ReactionPicker from './ReactionPicker.vue'
-import { quickReactions, used } from '../lib/reactions'
+import { limitedTo, loadFavourites, quickReactions, used } from '../lib/reactions'
+import { frequentEmoji, noteEmoji } from '../lib/emoji'
 import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
 import RichText from './RichText.vue'
@@ -86,8 +87,47 @@ async function copyText(m: Message) {
 }
 function quickReact(m: Message, emoji: string) {
   used(emoji)
+  noteEmoji(emoji)
   void react(m, emoji)
 }
+
+// ── Right-click a message (computer), like Discord: your most-used emoji,
+// any other emoji (the full picker, in the menu's place), then its actions.
+// One menu for the whole list; which message is where it was opened.
+const menuFor = ref<Message>()
+const menuOpen = ref(false)
+function openingMenu(e: MouseEvent) {
+  const el = e.target as HTMLElement
+  const li = el.closest<HTMLElement>('[data-message]')
+  const m = li && props.messages.find((x) => x.id === li.dataset.message)
+  // Links, pictures, videos and the message being edited keep the browser's
+  // own menu (open in a new tab, copy, save…); so do gaps between messages.
+  const own = el.closest('a[href], img, video, audio, input, textarea, [contenteditable="true"]')
+  if (!m || m.deleted || editing.value === m.id || own || (e as PointerEvent).pointerType === 'touch') {
+    e.stopPropagation()
+    return
+  }
+  menuFor.value = m
+  void loadFavourites()
+}
+const menuQuick = computed<ContextMenuItem[]>(() => {
+  const m = menuFor.value
+  if (!m) return []
+  const emoji = (limitedTo.value ?? frequentEmoji.value).slice(0, 6)
+  const items: ContextMenuItem[] = emoji.map((e) => ({ label: t('reactions.reactWith', { emoji: e }), emoji: e, onSelect: () => quickReact(m, e) }))
+  if (!limitedTo.value) items.push({ label: t('reactions.other'), icon: Smile, opensPanel: true })
+  return items
+})
+const menuItems = computed<ContextMenuItem[]>(() => {
+  const m = menuFor.value
+  if (!m) return []
+  const all = actions(m)
+  return [
+    ...all.filter((a) => a.group === 'edit'),
+    ...(m.body ? [{ label: t('messages.copyText'), icon: Copy, onSelect: () => copyText(m) }] : []),
+    ...all.filter((a) => a.group !== 'edit'),
+  ]
+})
 const mayEdit = (m: Message) => m.author?.id === me.value?.user.id && !m.deleted && !!me.value?.can.edit && !tooOld(m)
 
 let atBottom = true
@@ -114,6 +154,16 @@ function tooOld(m: Message) {
   return window > 0 && Date.now() - new Date(m.createdAt).getTime() > window * 1000
 }
 const draft = ref('')
+// Editing: Enter saves, Shift+Enter is a new line, Escape stops.
+function editKey(e: KeyboardEvent, m: Message) {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    editing.value = undefined
+  } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    void saveEdit(m)
+  }
+}
 function edit(m: Message) {
   editing.value = m.id
   draft.value = m.body
@@ -238,6 +288,8 @@ function startsGroup(i: number) {
 </script>
 
 <template>
+  <div class="contents" @contextmenu.capture="openingMenu">
+  <ContextMenu v-model:open="menuOpen" as-child :quick="menuQuick" :quick-label="t('reactions.add')" :items="menuItems">
   <ol ref="list" class="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-4 sm:px-4" :aria-label="t('titles.messages')" @scroll="scrolled">
     <li v-if="hasMore" class="flex justify-center pb-3">
       <Button size="sm" :status="loadingMore ? 'loading' : 'idle'" @click="emit('older')">{{ t('messages.older') }}</Button>
@@ -246,8 +298,13 @@ function startsGroup(i: number) {
       v-for="(m, i) in messages"
       :id="`message-${m.id}`"
       :key="m.id"
+      :data-message="m.id"
       :class="[
-        'group relative flex gap-3 rounded-lg px-2 transition-colors duration-700 pointer-fine:hover:bg-hover',
+        // The highlight's instant on hover; only a message opened from a
+        // link fades back slowly after lighting up.
+        'group relative flex gap-3 rounded-lg px-2 pointer-fine:hover:bg-hover',
+        target === m.id && 'transition-colors duration-700',
+        menuOpen && menuFor?.id === m.id && 'pointer-fine:bg-hover',
         'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
         sheetFor?.id === m.id && 'bg-hover',
         startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5',
@@ -268,7 +325,7 @@ function startsGroup(i: number) {
       </div>
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <p v-if="startsGroup(i)" class="text-sm">
-          <span class="font-bold">{{ displayName(m.author) }}</span>
+          <span class="font-bold"><EmojiText :text="displayName(m.author) ?? ''" :jumbo="false" /></span>
           <span v-if="m.author && !m.author.personal && m.author.organisationId !== me?.organisation.id" class="text-ink/65"> · {{ m.author.organisation }}</span>
           <RelativeTime :date="m.createdAt" class="ml-1.5 text-xs text-ink/65" />
           <span v-if="i === receiptAt && receipt" class="ml-1.5 inline-flex items-center gap-1 align-middle text-xs text-ink/65">
@@ -279,7 +336,7 @@ function startsGroup(i: number) {
         </p>
         <p v-if="m.deleted" class="text-sm text-ink/65 italic">{{ t('messages.wasDeleted') }}</p>
         <form v-else-if="editing === m.id" class="flex gap-2" @submit.prevent="saveEdit(m)">
-          <Input v-model="draft" :label="t('messages.editLabel')" hide-label class="flex-1" @keydown.esc="editing = undefined" />
+          <InputRichText v-model="draft" plain :label="t('messages.editLabel')" hide-label class="flex-1" @keydown="editKey($event, m)" />
           <Button size="sm" type="button" @click="editing = undefined">{{ t('common.cancel') }}</Button>
           <Button size="sm" variant="primary" type="submit">{{ t('common.save') }}</Button>
         </form>
@@ -326,6 +383,11 @@ function startsGroup(i: number) {
       </div>
     </li>
   </ol>
+    <template #panel="{ close }">
+      <EmojiPicker :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
+    </template>
+  </ContextMenu>
+  </div>
   <MessageSheet
     :message="sheetFor"
     :actions="sheetFor ? actions(sheetFor) : []"

@@ -2,7 +2,7 @@
 // Someone's profile: who they are, following them, messaging them, and
 // their posts.
 import { MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
-import { AsyncState, Avatar, Button, Card, Input, Slideover, Tabs, useNotifications } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Button, Card, Input, Slideover, Tabs, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PostFeed from '../components/PostFeed.vue'
@@ -83,7 +83,7 @@ async function message() {
           <div class="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
             <PresenceDot :user-id="isMe ? undefined : person.user.id"><Avatar :user="avatarOf(person.user)" size="xl" decorative /></PresenceDot>
             <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <h1 tabindex="-1" class="text-2xl font-bold outline-none">{{ displayName(person.user) }}</h1>
+              <h1 tabindex="-1" class="text-2xl font-bold outline-none"><EmojiText :text="displayName(person.user) ?? ''" :jumbo="false" /></h1>
               <p v-if="person.user.handle || nickname" class="text-sm text-ink/65">
                 <template v-if="person.user.handle">@{{ person.user.handle }}</template>
                 <template v-if="person.user.handle && nickname"> · </template>

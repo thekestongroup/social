@@ -2,7 +2,7 @@
 // Emoji | GIFs | Stickers: the inside of the picker by the
 // message box (a popover on a computer, a panel in place of the keyboard on
 // a phone).
-import { EmojiPicker, SegmentedControl } from '@thekestongroup/ui'
+import { EmojiPicker, Tabs } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Gif } from '../lib/api'
@@ -18,10 +18,9 @@ const props = defineProps<{
   phone?: boolean
 }>()
 const emit = defineEmits<{ gif: [gif: Gif]; emoji: [emoji: string]; backspace: [] }>()
-defineSlots<{ end?(): unknown }>()
 const { t } = useI18n()
 
-const tab = ref<ExpressionTab>(props.gifs ? props.start : 'emoji')
+const tab = ref<string>(props.gifs ? props.start : 'emoji')
 const options = computed(() => [
   { value: 'emoji', label: t('expressions.emoji') },
   { value: 'gifs', label: t('expressions.gifs') },
@@ -34,21 +33,30 @@ function pickEmoji(e: string) {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col gap-3">
-    <div v-if="gifs || $slots.end" class="flex items-center gap-2">
-      <SegmentedControl v-if="gifs" v-model="tab" :label="t('expressions.label')" hide-label block :options="options" class="flex-1" />
-      <slot name="end" />
-    </div>
-    <EmojiPicker
-      v-if="tab === 'emoji'"
-      :recent="frequentEmoji"
-      :nav="phone ? 'bottom' : 'side'"
-      :backspace="phone"
-      class="h-auto min-h-0 w-full max-w-none flex-1 [&>div:first-child]:px-0"
-      @pick="pickEmoji"
-      @backspace="emit('backspace')"
-    />
-    <GifBrowser v-else-if="tab === 'gifs'" @pick="(g) => emit('gif', g)" />
-    <GifBrowser v-else stickers @pick="(g) => emit('gif', g)" />
-  </div>
+  <!-- Keston UI's Tabs, sharing the width; the open tab fills the rest. -->
+  <Tabs
+    v-if="gifs"
+    v-model="tab"
+    :tabs="options"
+    :label="t('expressions.label')"
+    block
+    :ui="{ content: 'flex min-h-0 flex-1 flex-col' }"
+    class="h-full min-h-0 gap-3"
+  >
+    <template #emoji>
+      <EmojiPicker :recent="frequentEmoji" :nav="phone ? 'bottom' : 'side'" :backspace="phone" flush class="h-auto min-h-0 w-full max-w-none flex-1" @pick="pickEmoji" @backspace="emit('backspace')" />
+    </template>
+    <template #gifs><GifBrowser @pick="(g) => emit('gif', g)" /></template>
+    <template #stickers><GifBrowser stickers @pick="(g) => emit('gif', g)" /></template>
+  </Tabs>
+  <EmojiPicker
+    v-else
+    :recent="frequentEmoji"
+    :nav="phone ? 'bottom' : 'side'"
+    :backspace="phone"
+    flush
+    class="h-full min-h-0 w-full max-w-none"
+    @pick="pickEmoji"
+    @backspace="emit('backspace')"
+  />
 </template>

@@ -30,7 +30,7 @@ const label = (u: User, written: string) => (nicknames.value[u.id] ? `@${display
         'rounded px-0.5 font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus',
         p.user.id === me?.user.id ? 'bg-yellow-fg/10 text-yellow-fg' : 'text-blue-fg',
       ]"
-      >{{ label(p.user, p.text) }}</RouterLink
+      ><EmojiText :text="label(p.user, p.text)" :jumbo="false" /></RouterLink
     >
     <RouterLink v-else-if="p.kind === 'tag'" :to="`/tags/${encodeURIComponent(p.tag)}`" class="text-blue-fg hover:underline focus-visible:outline-2 focus-visible:outline-focus">{{ p.text }}</RouterLink>
     <EmojiText v-else :text="p.text" :jumbo="jumbo && parts.length === 1" />
