@@ -307,6 +307,62 @@ async function call<T>(method: string, path: string, body?: unknown, init: Reque
   return res.json() as Promise<T>
 }
 
+/** How long a part may go without any bytes getting through before it's
+ * given up on (and tried again): a phone that lost signal, or a request
+ * that hung, rather than staying stuck for ever. */
+const STALLED_MS = 30_000
+
+/**
+ * One part of an upload, reporting how much of it has gone as it goes (so
+ * the progress bar moves within a part on a slow connection). XHR, not
+ * fetch: fetch can't tell how much of a request has been sent.
+ */
+async function sendPart(url: string, part: Blob, progress?: (loaded: number) => void, signal?: AbortSignal): Promise<void> {
+  const once = (bearer: string) =>
+    new Promise<number>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      let stall: ReturnType<typeof setTimeout> | undefined
+      let stalled = false
+      const restart = () => {
+        clearTimeout(stall)
+        stall = setTimeout(() => ((stalled = true), xhr.abort()), STALLED_MS)
+      }
+      const done = () => {
+        clearTimeout(stall)
+        signal?.removeEventListener('abort', abort)
+      }
+      const abort = () => xhr.abort()
+      xhr.open('PUT', url)
+      xhr.setRequestHeader('Authorization', `Bearer ${bearer}`)
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+      xhr.upload.onprogress = (e) => {
+        restart()
+        progress?.(e.loaded)
+      }
+      xhr.onload = () => (done(), resolve(xhr.status))
+      // Network trouble or a stall: worth trying again (a 5xx-like failure).
+      xhr.onerror = () => (done(), reject(new ApiError(503, 'network', t('errors.generic'))))
+      xhr.onabort = () => {
+        done()
+        reject(stalled ? new ApiError(408, 'stalled', t('errors.generic')) : (signal?.reason ?? new DOMException('Aborted', 'AbortError')))
+      }
+      signal?.addEventListener('abort', abort)
+      restart()
+      xhr.send(part)
+    })
+  let status = await once(await token())
+  if (status === 401) {
+    const fresh = await renew()
+    if (fresh) status = await once(fresh.access_token)
+  }
+  if (status === 401) {
+    await signIn()
+    throw new ApiError(401, 'signed_out', t('errors.signingIn'))
+  }
+  if (status < 200 || status >= 300) throw new ApiError(status, 'error', t('errors.generic'))
+  progress?.(part.size)
+}
+
 const q = (params: Record<string, string | number | boolean | undefined>) => {
   const s = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '' && v !== false) s.set(k, String(v))
@@ -400,8 +456,8 @@ export const api = {
   startUpload: (info: { kind: 'video'; contentType: string; size: number; duration?: number; width?: number; height?: number }) =>
     call<Upload>('POST', '/uploads', info),
   uploadStatus: (id: string) => call<Upload>('GET', `/uploads/${id}`),
-  uploadPart: (id: string, n: number, part: Blob, signal?: AbortSignal) =>
-    call<void>('PUT', `/uploads/${id}/parts/${n}`, part, { headers: { 'Content-Type': 'application/octet-stream' }, signal }),
+  uploadPart: (id: string, n: number, part: Blob, progress?: (loaded: number) => void, signal?: AbortSignal) =>
+    sendPart(`/api/uploads/${id}/parts/${n}`, part, progress, signal),
   completeUpload: (id: string) => call<Attachment & { id: string }>('POST', `/uploads/${id}/complete`),
   upload: (kind: 'image' | 'voice' | 'video', file: Blob, info: { duration?: number; width?: number; height?: number } = {}) =>
     call<Attachment & { id: string }>(

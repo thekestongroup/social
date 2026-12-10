@@ -96,7 +96,11 @@ const replying = ref<Message>()
 const box = ref<HTMLElement>()
 function reply(m: Message) {
   replying.value = m
-  nextTick(() => box.value?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus())
+  // Into the message box, and again once whatever menu it came from has
+  // closed (menus give focus back to what opened them as they go).
+  const focus = () => box.value?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus()
+  void nextTick(focus)
+  setTimeout(() => !box.value?.contains(document.activeElement) && focus(), 350)
 }
 watch(() => props.id, () => (replying.value = undefined))
 
@@ -282,9 +286,11 @@ function preview(c: Chat) {
     <!-- The open chat -->
     <section :class="['flex min-h-0 min-w-0 flex-1 flex-col', !id && 'max-md:hidden']" :aria-label="chat ? chatName(chat) : t('chats.chat')">
       <template v-if="id && chat">
-        <header class="flex items-center gap-3 border-b border-ink/10 p-3">
+        <header class="flex items-center gap-3 border-b border-ink/10 px-4 py-3">
           <Button variant="ghost" size="sm" square class="md:hidden" :as="RouterLink" to="/messages" :aria-label="t('chats.back')"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
-          <PresenceDot v-if="!chat.isGroup" :user-id="others(chat)[0]?.id"><Avatar :user="avatarOf(others(chat)[0])" size="sm" decorative /></PresenceDot>
+          <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus" tabindex="-1" aria-hidden="true">
+            <PresenceDot :user-id="others(chat)[0]?.id"><Avatar :user="avatarOf(others(chat)[0])" size="sm" decorative /></PresenceDot>
+          </RouterLink>
           <div class="flex min-w-0 flex-1 flex-col">
             <h2 class="truncate font-bold">
               <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="hover:underline"><EmojiText :text="chatName(chat) ?? ''" :jumbo="false" /></RouterLink>

@@ -543,7 +543,7 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
          full height of the screen. -->
     <template v-if="phone">
       <div v-if="panel" class="h-[min(50dvh,26rem)] shrink-0" aria-hidden="true" />
-      <Drawer v-model:open="panel" v-model:expanded="tall" :title="t('expressions.label')" :modal="false">
+      <Drawer v-model:open="panel" v-model:expanded="tall" :title="t('expressions.label')" :modal="false" :ui="{ body: 'px-0' }">
         <ExpressionTabs :start="'emoji'" :gifs="!!gifs" phone class="min-h-0 flex-1" @emoji="insertEmoji" @gif="panelGif" @backspace="backspace" />
       </Drawer>
     </template>

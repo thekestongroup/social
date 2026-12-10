@@ -17,7 +17,7 @@ const n = ref(0)
 </script>
 
 <template>
-  <Popover :ui="{ content: 'h-[28rem] w-[23rem] max-w-[calc(100vw-1rem)] p-3' }" @update:open="(o?: boolean) => o && n++">
+  <Popover :ui="{ content: 'h-[28rem] w-[23rem] max-w-[calc(100vw-1rem)] overflow-hidden p-0 pt-1' }" @update:open="(o?: boolean) => o && n++">
     <Button v-if="start === 'gifs'" variant="ghost" size="sm" type="button" :aria-label="t('gifs.add')" class="font-bold">{{ t('attachments.gif') }}</Button>
     <Button v-else-if="start === 'stickers'" variant="ghost" size="sm" square type="button" :aria-label="t('expressions.addSticker')" :title="t('expressions.addSticker')"><Sticker /></Button>
     <Button v-else variant="ghost" size="sm" square type="button" :aria-label="t('expressions.addEmoji')" :title="t('expressions.addEmoji')"><Smile /></Button>

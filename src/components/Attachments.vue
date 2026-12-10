@@ -49,6 +49,14 @@ function srcset(a: Attachment) {
 const sizes = computed(() =>
   props.compact ? '24rem' : pictures.value.length > 1 ? '(max-width: 40rem) 50vw, 20rem' : '(max-width: 40rem) 100vw, 40rem',
 )
+
+// A GIF's width: its own, but no wider than the space and no taller than
+// 16rem (compact) or 24rem.
+function gifWidth(a: { width?: number; height?: number }) {
+  const w = a.width ?? 0
+  const h = a.height || 1
+  return `min(${w}px, 100%, ${((props.compact ? 16 : 24) * w) / h}rem)`
+}
 </script>
 
 <template>
@@ -56,19 +64,30 @@ const sizes = computed(() =>
     <div v-if="pictures.length" :class="['grid gap-2', pictures.length > 1 ? 'grid-cols-2' : 'grid-cols-1', compact && 'max-w-sm']">
       <!-- GIFs keep their own shape (the frame is the GIF's size); pictures
            fill their cell, at their own shape when it's known. -->
-      <div v-for="(a, i) in pictures" :key="i" :class="['group relative', a.kind === 'gif' && 'w-fit max-w-full']">
+      <div v-for="(a, i) in pictures" :key="i" :class="['group relative', a.kind === 'gif' && 'w-fit max-w-full']"
+        :style="a.kind === 'gif' && a.width && a.height ? { width: gifWidth(a) } : undefined">
         <a
           v-if="a.kind === 'gif' && showing(a)"
           :href="a.url"
           target="_blank"
           rel="noopener"
-          class="block overflow-hidden rounded-lg bg-surface-muted focus-visible:outline-2 focus-visible:outline-focus"
+          class="block overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-focus"
         >
-          <img
+          <!-- Its own size before it's loaded (nothing jumps), no grey behind
+               a sticker's see-through parts, and it fades in. -->
+          <Picture
+            v-if="a.width && a.height"
             :src="a.url"
             :alt="a.title || t('attachments.gif')"
-            :width="a.width || undefined"
-            :height="a.height || undefined"
+            :width="a.width"
+            :height="a.height"
+            fit="contain"
+            class="w-full bg-transparent"
+          />
+          <img
+            v-else
+            :src="a.url"
+            :alt="a.title || t('attachments.gif')"
             :class="['block h-auto w-auto max-w-full', compact ? 'max-h-64' : 'max-h-96']"
             loading="lazy"
           />

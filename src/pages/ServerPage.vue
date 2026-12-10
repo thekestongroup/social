@@ -86,7 +86,11 @@ const replying = ref<Message>()
 const box = ref<HTMLElement>()
 function reply(m: Message) {
   replying.value = m
-  nextTick(() => box.value?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus())
+  // Into the message box, and again once whatever menu it came from has
+  // closed (menus give focus back to what opened them as they go).
+  const focus = () => box.value?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus()
+  void nextTick(focus)
+  setTimeout(() => !box.value?.contains(document.activeElement) && focus(), 350)
 }
 watch(() => current.value?.id, () => (replying.value = undefined))
 
@@ -413,7 +417,7 @@ const serverMenu = computed(() => {
       <template #body>
         <ul class="flex flex-col gap-1">
           <li v-for="m in members" :key="m.id" class="flex items-center gap-3 rounded-lg p-2">
-            <Avatar :user="avatarOf(m)" size="sm" decorative />
+            <RouterLink :to="`/directory/${m.id}`" class="rounded-full" tabindex="-1" aria-hidden="true"><Avatar :user="avatarOf(m)" size="sm" decorative /></RouterLink>
             <RouterLink :to="`/directory/${m.id}`" class="min-w-0 flex-1 truncate text-sm font-bold hover:underline"><EmojiText :text="newest(m).name ?? ''" :jumbo="false" /></RouterLink>
             <span v-if="m.role !== 'member'" class="text-xs text-ink/65">{{ m.role === 'owner' ? t('server.owner') : t('server.admin') }}</span>
             <Menu v-if="memberActions(m).length" :items="memberActions(m)" :label="t('server.manage', { name: m.name })" size="sm" />
@@ -427,7 +431,7 @@ const serverMenu = computed(() => {
         <EmptyState v-if="!requests.length" :icon="UserCheck" size="sm" :title="t('server.noRequests')" />
         <ul v-else class="flex flex-col gap-1">
           <li v-for="u in requests" :key="u.id" class="flex items-center gap-3 rounded-lg p-2">
-            <Avatar :user="avatarOf(u)" size="sm" decorative />
+            <RouterLink :to="`/directory/${u.id}`" class="rounded-full" tabindex="-1" aria-hidden="true"><Avatar :user="avatarOf(u)" size="sm" decorative /></RouterLink>
             <span class="flex min-w-0 flex-1 flex-col">
               <RouterLink :to="`/directory/${u.id}`" class="truncate text-sm font-bold hover:underline"><EmojiText :text="displayName(u) ?? ''" :jumbo="false" /></RouterLink>
               <span v-if="u.email || u.handle" class="truncate text-xs text-ink/65">{{ u.email || `@${u.handle}` }}</span>

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -103,6 +104,12 @@ func (a *API) uploadPart(w http.ResponseWriter, r *http.Request, c *caller) {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			invalid(w, "badRequest", "That part is the wrong size.")
+			return
+		}
+		// The phone stopped sending part-way (lost signal, went to sleep):
+		// not our fault, and the app sends the part again.
+		if errors.Is(err, io.ErrUnexpectedEOF) || r.Context().Err() != nil {
+			writeJSON(w, http.StatusRequestTimeout, map[string]string{"error": "incomplete", "message": "The part didn't all arrive. Try again."})
 			return
 		}
 		serverError(w, r, err)
