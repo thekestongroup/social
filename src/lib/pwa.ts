@@ -7,7 +7,6 @@
 // service worker that's running, so a new one left waiting (an iPhone app
 // can stay open in the background for days) means fixes to them never arrive.
 import { useNotifications } from '@thekestongroup/ui'
-import { showSplash } from './splash'
 
 export function startPWA(t: (key: string) => string) {
   if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return
@@ -38,10 +37,7 @@ export function startPWA(t: (key: string) => string) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloading) return
     reloading = true
-    // Orange, not a blank screen, while it restarts (the new page starts on
-    // the same start screen).
-    showSplash()
-    requestAnimationFrame(() => location.reload())
+    location.reload()
   })
   void navigator.serviceWorker.register('/sw.js').then((reg) => {
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting)

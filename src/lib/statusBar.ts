@@ -1,11 +1,12 @@
 // The phone's status bar (iOS draws it in the page's theme-color when the
-// app's on the Home Screen; Android colours its bar the same way): brand
-// orange on the start screen, then the colour of the top of the page, so it
-// blends in, following light and dark. iOS picks a light or dark clock to
-// suit.
-const ORANGE = '#d9531e'
+// app's on the Home Screen; Android colours its bar the same way): the colour
+// of the top of the page, so it blends in, following light and dark. iOS
+// picks a light or dark clock to suit. Until the app's running, index.html's
+// light and dark guesses stand in.
 
+// One tag, no media: the light and dark guesses make way for the real colour.
 function meta() {
+  for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"][media]')) m.remove()
   let m = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (!m) {
     m = document.createElement('meta')
@@ -40,27 +41,22 @@ function topColour() {
   return getComputedStyle(document.body).backgroundColor
 }
 
-let following = false
-let frame = 0
-/** The status bar to the top of the page's colour (now, and whenever it might change). */
+/** The status bar to the top of the page's colour. */
 export function followPage() {
-  following = true
-  cancelAnimationFrame(frame)
-  frame = requestAnimationFrame(() => {
-    if (following) meta().content = hex(topColour())
-  })
-}
-
-/** Back to orange, with the start screen. */
-export function startScreenColour() {
-  following = false
-  cancelAnimationFrame(frame)
-  meta().content = ORANGE
+  const colour = hex(topColour())
+  const m = meta()
+  if (m.content !== colour) m.content = colour
 }
 
 /** Keeps it in step: theme switched (here or on the device), or another page. */
 export function watchStatusBar(afterNavigate: (fn: () => void) => void) {
-  const update = () => following && followPage()
+  // Now, and again once any colour change has finished animating.
+  let later: ReturnType<typeof setTimeout> | undefined
+  const update = () => {
+    followPage()
+    clearTimeout(later)
+    later = setTimeout(followPage, 400)
+  }
   new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] })
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', update)
   afterNavigate(() => setTimeout(update, 50))
