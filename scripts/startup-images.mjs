@@ -1,6 +1,7 @@
 // iOS start screens (public/startup): brand orange, the mark in the middle
 // (120pt), for every iPhone and iPad size. Prints the <link> tags for
-// index.html. Needs Playwright (e.g. run from a Keston UI checkout):
+// index.html, then the CSS that puts the page's own start screen's mark in
+// the same place (index.html's <style>). Needs Playwright (e.g. run from a Keston UI checkout):
 //   node scripts/startup-images.mjs public/brand/social-splash.svg public/startup
 import { chromium } from 'playwright'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -14,6 +15,7 @@ const devices = [
 ]
 const browser = await chromium.launch()
 const links = []
+const css = []
 for (const [w, h, dpr] of devices) {
   for (const landscape of w >= 744 ? [false, true] : [false]) {
     const [vw, vh] = landscape ? [h, w] : [w, h]
@@ -22,8 +24,10 @@ for (const [w, h, dpr] of devices) {
     const name = `${vw * dpr}x${vh * dpr}.png`
     writeFileSync(`${outDir}/${name}`, await page.screenshot())
     await page.close()
+    css.push(`@media (device-width: ${w}px) and (device-height: ${h}px) and (orientation: ${landscape ? 'landscape' : 'portrait'}) { #splash svg { translate: 0 calc((100vh - ${landscape ? w : h}px) / 2); } }`)
     links.push(`    <link rel="apple-touch-startup-image" media="(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${landscape ? 'landscape' : 'portrait'})" href="/startup/${name}" />`)
   }
 }
 await browser.close()
 console.log(links.join('\n'))
+console.log([...new Set(css)].join('\n'))

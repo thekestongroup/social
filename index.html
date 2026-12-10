@@ -55,6 +55,39 @@
       #splash.out { opacity: 0; pointer-events: none; }
       #splash.out svg { transform: scale(1.12); animation: none; }
       @keyframes splash-breathe { 50% { transform: scale(0.94); } }
+      /* Level with the start image's mark (centred on the whole screen), not
+         the page (which starts below the status bar): up by half the
+         difference, for each screen the start images cover. */
+      @media (device-width: 440px) and (device-height: 956px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 956px) / 2); } }
+      @media (device-width: 402px) and (device-height: 874px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 874px) / 2); } }
+      @media (device-width: 420px) and (device-height: 912px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 912px) / 2); } }
+      @media (device-width: 430px) and (device-height: 932px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 932px) / 2); } }
+      @media (device-width: 393px) and (device-height: 852px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 852px) / 2); } }
+      @media (device-width: 428px) and (device-height: 926px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 926px) / 2); } }
+      @media (device-width: 390px) and (device-height: 844px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 844px) / 2); } }
+      @media (device-width: 375px) and (device-height: 812px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 812px) / 2); } }
+      @media (device-width: 414px) and (device-height: 896px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 896px) / 2); } }
+      @media (device-width: 375px) and (device-height: 667px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 667px) / 2); } }
+      @media (device-width: 414px) and (device-height: 736px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 736px) / 2); } }
+      @media (device-width: 320px) and (device-height: 568px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 568px) / 2); } }
+      @media (device-width: 1032px) and (device-height: 1376px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1376px) / 2); } }
+      @media (device-width: 1032px) and (device-height: 1376px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 1032px) / 2); } }
+      @media (device-width: 1024px) and (device-height: 1366px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1366px) / 2); } }
+      @media (device-width: 1024px) and (device-height: 1366px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 1024px) / 2); } }
+      @media (device-width: 834px) and (device-height: 1210px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1210px) / 2); } }
+      @media (device-width: 834px) and (device-height: 1210px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 834px) / 2); } }
+      @media (device-width: 834px) and (device-height: 1194px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1194px) / 2); } }
+      @media (device-width: 834px) and (device-height: 1194px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 834px) / 2); } }
+      @media (device-width: 820px) and (device-height: 1180px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1180px) / 2); } }
+      @media (device-width: 820px) and (device-height: 1180px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 820px) / 2); } }
+      @media (device-width: 834px) and (device-height: 1112px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1112px) / 2); } }
+      @media (device-width: 834px) and (device-height: 1112px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 834px) / 2); } }
+      @media (device-width: 810px) and (device-height: 1080px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1080px) / 2); } }
+      @media (device-width: 810px) and (device-height: 1080px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 810px) / 2); } }
+      @media (device-width: 768px) and (device-height: 1024px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1024px) / 2); } }
+      @media (device-width: 768px) and (device-height: 1024px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 768px) / 2); } }
+      @media (device-width: 744px) and (device-height: 1133px) and (orientation: portrait) { #splash svg { translate: 0 calc((100vh - 1133px) / 2); } }
+      @media (device-width: 744px) and (device-height: 1133px) and (orientation: landscape) { #splash svg { translate: 0 calc((100vh - 744px) / 2); } }
       @media (prefers-reduced-motion: reduce) { #splash, #splash svg { transition: none; animation: none; } }
     </style>
     <title>Keston Social</title>
