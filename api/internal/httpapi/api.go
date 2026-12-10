@@ -116,6 +116,8 @@ func (a *API) Handler() http.Handler {
 	h("POST /api/servers/{id}/requests/{user}", a.answerJoinRequest)
 	h("POST /api/servers/{id}/leave", a.leaveServer)
 	h("GET /api/servers/{id}/members", a.serverMembers)
+	h("PUT /api/servers/{id}/notifications", a.setServerNotify)
+	h("POST /api/channels/{id}/read", a.readChannel)
 	h("POST /api/servers/{id}/members", a.addServerMembers)
 	h("PUT /api/servers/{id}/members/{user}", a.setServerRole)
 	h("DELETE /api/servers/{id}/members/{user}", a.removeServerMember)

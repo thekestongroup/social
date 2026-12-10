@@ -427,7 +427,18 @@
     "noRequests": "No one's waiting to join.",
     "approve": "Approve",
     "decline": "Decline",
-    "couldntAnswer": "Couldn't answer that request"
+    "couldntAnswer": "Couldn't answer that request",
+    "notify": {
+      "title": "Notifications",
+      "question": "What should we tell you about?",
+      "all": "Every message",
+      "allHint": "Every new message in every channel.",
+      "mentions": "Only {'@'}mentions",
+      "mentionsHint": "When someone mentions you or replies to you.",
+      "none": "Nothing",
+      "noneHint": "No notifications from this server.",
+      "couldnt": "Couldn’t change your notifications"
+    }
   },
   "tags": {
     "description": "Posts with this hashtag.",

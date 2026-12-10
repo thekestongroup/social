@@ -170,6 +170,8 @@ export interface Channel {
   position: number
 }
 
+export type ServerNotify = 'all' | 'mentions' | 'none'
+
 export interface Server {
   id: string
   organisationId: string
@@ -183,6 +185,8 @@ export interface Server {
   role: '' | 'owner' | 'admin' | 'member'
   /** They've asked to join and are waiting. */
   requested: boolean
+  /** What you're told about (if you're in it): every message, only @mentions, or nothing. */
+  notify?: ServerNotify
   /** For owners and admins: how many are waiting. */
   requests?: number
   channels?: Channel[]
@@ -337,6 +341,8 @@ export const api = {
   chatMessages: (id: string, before?: string) => call<Message[]>('GET', `/chats/${id}/messages${q({ before })}`),
   sendToChat: (id: string, body: string, attachments: Attachment[], replyTo?: string) => call<Message>('POST', `/chats/${id}/messages`, { body, attachments, replyTo }),
   notifications: () => call<SocialNotification[]>('GET', '/notifications'),
+  setServerNotify: (id: string, notify: ServerNotify) => call<void>('PUT', `/servers/${id}/notifications`, { notify }),
+  readChannel: (id: string) => call<void>('POST', `/channels/${id}/read`),
   readNotifications: () => call<void>('POST', '/notifications/read'),
   clearNotifications: () => call<void>('DELETE', '/notifications'),
   readChat: (id: string) => call<void>('POST', `/chats/${id}/read`),
