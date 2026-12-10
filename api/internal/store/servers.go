@@ -24,7 +24,9 @@ type Server struct {
 	// For its owner and admins: how many are waiting.
 	Requests int `json:"requests,omitempty"`
 	// The viewer's role: "owner", "admin", "member", or "" (not in it).
-	Role      string    `json:"role"`
+	Role string `json:"role"`
+	// What the viewer's told about (members): all, mentions or none.
+	Notify    string    `json:"notify,omitempty"`
 	Channels  []Channel `json:"channels,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -39,7 +41,8 @@ type Channel struct {
 const serverColumns = `s.id, s.organisation_id, s.name, s.description, s.open, s.approval, s.created_at,
 	(SELECT count(*) FROM server_members x WHERE x.server_id = s.id), coalesce(me.role, ''),
 	EXISTS (SELECT 1 FROM server_join_requests q WHERE q.server_id = s.id AND q.user_id = $1),
-	CASE WHEN me.role IN ('owner', 'admin') THEN (SELECT count(*) FROM server_join_requests q WHERE q.server_id = s.id) ELSE 0 END`
+	CASE WHEN me.role IN ('owner', 'admin') THEN (SELECT count(*) FROM server_join_requests q WHERE q.server_id = s.id) ELSE 0 END,
+	coalesce(me.notify, '')`
 
 func scanServers(rows pgx.Rows, err error) ([]Server, error) {
 	if err != nil {
@@ -48,7 +51,7 @@ func scanServers(rows pgx.Rows, err error) ([]Server, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Server, error) {
 		var s Server
 		err := r.Scan(&s.ID, &s.OrganisationID, &s.Name, &s.Description, &s.Open, &s.Approval, &s.CreatedAt, &s.Members, &s.Role,
-			&s.Requested, &s.Requests)
+			&s.Requested, &s.Requests, &s.Notify)
 		return s, err
 	})
 }
@@ -231,6 +234,33 @@ func (s *Store) ServerMemberIDs(ctx context.Context, serverID string) ([]string,
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// SetServerNotify: what userID's told about serverID (all, mentions, none).
+func (s *Store) SetServerNotify(ctx context.Context, serverID, userID, level string) error {
+	t, err := s.DB.Exec(ctx, `UPDATE server_members SET notify = $3 WHERE server_id = $1 AND user_id = $2`, serverID, userID, level)
+	if err == nil && t.RowsAffected() == 0 {
+		err = ErrNotFound
+	}
+	return err
+}
+
+// ServerNotifyLevels: each member of serverID, and what they're told about.
+func (s *Store) ServerNotifyLevels(ctx context.Context, serverID string) (map[string]string, error) {
+	rows, err := s.DB.Query(ctx, `SELECT user_id::text, notify FROM server_members WHERE server_id = $1`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, level string
+		if err := rows.Scan(&id, &level); err != nil {
+			return nil, err
+		}
+		out[id] = level
+	}
+	return out, rows.Err()
 }
 
 // ServerRole: userID's role in the server ("" if not in it).

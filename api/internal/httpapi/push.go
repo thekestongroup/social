@@ -155,6 +155,22 @@ func (a *API) notifyReply(ctx context.Context, c *caller, m *store.Message, to, 
 	}
 }
 
+// notifyChannel: members who chose to hear about every message in a server.
+// The bell has one per channel (the latest, with how many); their devices
+// are told about each.
+func (a *API) notifyChannel(ctx context.Context, c *caller, m *store.Message, ids []string, where, url, tag string) {
+	if len(ids) == 0 {
+		return
+	}
+	text, att := preview(m)
+	n := push.Notification{Kind: "message", From: c.user.Name, Where: where, Text: text, Attachment: att,
+		Title: where, Body: c.user.Name + ": " + englishText(text, att), URL: url, Tag: tag, Icon: c.user.Picture}
+	a.record(ctx, ids, n, c.user.ID, m.ID)
+	if a.push != nil {
+		a.push.Send(ids, n)
+	}
+}
+
 // notifyReaction: whoever wrote a message someone's reacted to (not their
 // own reaction). The bell lists it and their devices are told; taking the
 // reaction back takes it off the bell.
@@ -183,7 +199,8 @@ func (a *API) notifyReaction(ctx context.Context, c *caller, m *store.Message, e
 			return
 		}
 		s, err := a.st.Server(ctx, ch.ServerID, m.Author.ID)
-		if err != nil {
+		// Not if they've chosen to hear nothing from the server.
+		if err != nil || s.Notify == "none" {
 			return
 		}
 		n.Where, n.URL, n.Tag = s.Name+" #"+ch.Name, "/servers/"+s.ID+"/"+ch.ID, "channel-"+ch.ID

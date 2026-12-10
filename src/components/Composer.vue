@@ -26,6 +26,8 @@ const props = withDefaults(
   defineProps<{
     /** What can be attached. */
     allow?: Kind[]
+    /** People to suggest first for @mentions (a server's members). */
+    members?: User[]
     label: string
     placeholder?: string
     submitLabel?: string
@@ -302,9 +304,16 @@ function findMention() {
   const seq = ++searchSeq
   searchTimer = setTimeout(async () => {
     try {
+      // A server's own members first (by name, username or email), then
+      // anyone else you may mention.
+      const q = query.toLowerCase()
+      const near = (props.members ?? []).filter(
+        (u) => !!u.handle && (u.handle.startsWith(q) || (u.name ?? '').toLowerCase().includes(q) || u.email?.toLowerCase() === q),
+      )
       const people = await api.people(query, { mentionable: true })
       if (seq !== searchSeq) return
-      suggestions.value = people.filter((p) => p.id !== me.value?.user.id).slice(0, phone.value ? 10 : 6)
+      const all = [...near, ...people.filter((p) => !near.some((n) => n.id === p.id))]
+      suggestions.value = all.filter((p) => p.id !== me.value?.user.id).slice(0, phone.value ? 10 : 6)
       if (suggestions.value.length) placeSuggestions()
     } catch {
       suggestions.value = []

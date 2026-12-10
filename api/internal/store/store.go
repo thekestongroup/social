@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -211,18 +212,23 @@ func (s *Store) User(ctx context.Context, id string) (*User, error) {
 //
 // Never by part of an address, so addresses can't be guessed letter by letter.
 func (s *Store) SearchPeople(ctx context.Context, me *User, q string, limit int) ([]User, error) {
+	// Anyone can be found by @username or by their exact email address
+	// (with or without an @ in front: "@ben" or "@ben@example.com").
+	q = strings.TrimPrefix(strings.TrimSpace(q), "@")
 	return scanUsers(s.DB.Query(ctx, `SELECT `+userColumns+` FROM users u JOIN organisations o ON o.id = u.organisation_id
 		WHERE u.id <> $1 AND (
 			-- Colleagues: everyone, or by name, username or exact email.
 			(NOT o.personal AND u.organisation_id = $2 AND ($4 = '' OR lower(u.name) LIKE '%' || lower($4) || '%'
-				OR u.handle LIKE lower(ltrim($4, '@')) || '%' OR lower(u.email) = lower($4)))
-			-- Personal accounts: by name or username.
+				OR u.handle LIKE lower($4) || '%' OR lower(u.email) = lower($4)))
+			-- Personal accounts: by name, username or exact email.
 			OR (o.personal AND $4 <> '' AND ($5 OR $3)
-				AND (lower(u.name) LIKE '%' || lower($4) || '%' OR u.handle LIKE lower(ltrim($4, '@')) || '%'))
-			-- Other organisations, if both of them may: by exact email.
-			OR (NOT o.personal AND u.organisation_id <> $2 AND $3 AND u.outside AND $4 <> '' AND lower(u.email) = lower($4))
+				AND (lower(u.name) LIKE '%' || lower($4) || '%' OR u.handle LIKE lower($4) || '%' OR lower(u.email) = lower($4)))
+			-- Other organisations, if both of them may: by username or exact email.
+			OR (NOT o.personal AND u.organisation_id <> $2 AND $3 AND u.outside AND $4 <> ''
+				AND ((u.handle <> '' AND u.handle LIKE lower($4) || '%') OR lower(u.email) = lower($4)))
 		)
-		ORDER BY u.organisation_id = $2 DESC, u.name LIMIT $6`,
+		-- An exact username or email first, then colleagues, then by name.
+		ORDER BY (u.handle = lower($4) OR lower(u.email) = lower($4)) DESC, u.organisation_id = $2 DESC, u.name LIMIT $6`,
 		me.ID, me.OrganisationID, me.Abilities.Outside, q, me.Personal, limit))
 }
 

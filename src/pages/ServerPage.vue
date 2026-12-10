@@ -2,8 +2,8 @@
 // A server: its channels on the left, the open channel's messages, and (for
 // its admins) its settings, channels and members.
 import { current as newest } from '../lib/profiles'
-import { Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
-import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
+import { Bell, Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
+import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, RadioGroup, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
@@ -11,7 +11,7 @@ import ReplyBar from '../components/ReplyBar.vue'
 import JoinAccess from '../components/JoinAccess.vue'
 import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
-import { api, oldestFirst, type Attachment, type Message, type Server, type User } from '../lib/api'
+import { api, oldestFirst, type Attachment, type Message, type Server, type ServerNotify, type User } from '../lib/api'
 import { onLive } from '../lib/live'
 import { useTyping } from '../lib/typing'
 import { displayName } from '../lib/nicknames'
@@ -99,6 +99,39 @@ async function send(body: string, attachments: Attachment[]) {
 
 const typing = useTyping((e) => e.channelId === current.value?.id)
 watch(() => current.value?.id, typing.clear)
+// Opening a channel: its notifications on the bell have been seen.
+watch(
+  () => current.value?.id,
+  (id) => id && server.value?.role && api.readChannel(id).catch(() => undefined),
+  { immediate: true },
+)
+
+// Everyone in the server, to suggest for @mentions.
+const everyone = ref<User[]>([])
+watch(
+  () => server.value?.role && server.value.id,
+  async (id) => (everyone.value = id ? await api.serverMembers(id).catch(() => []) : []),
+  { immediate: true },
+)
+
+// What you're told about this server.
+const notifyOpen = ref(false)
+const notifyOptions = computed(() => [
+  { value: 'all', label: t('server.notify.all'), description: t('server.notify.allHint') },
+  { value: 'mentions', label: t('server.notify.mentions'), description: t('server.notify.mentionsHint') },
+  { value: 'none', label: t('server.notify.none'), description: t('server.notify.noneHint') },
+])
+async function setNotify(v: unknown) {
+  if (!server.value || (v !== 'all' && v !== 'mentions' && v !== 'none')) return
+  const before = server.value.notify
+  server.value = { ...server.value, notify: v as ServerNotify }
+  try {
+    await api.setServerNotify(server.value.id, v as ServerNotify)
+  } catch (e) {
+    server.value = { ...server.value, notify: before }
+    notify({ type: 'error', title: t('server.notify.couldnt'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
 function sayTyping() {
   if (current.value) api.channelTyping(current.value.id).catch(() => undefined)
 }
@@ -267,7 +300,10 @@ const channelItems = computed<MenuItem[]>(() =>
   (server.value?.channels ?? []).map((c) => ({ label: `#${c.name}`, icon: Hash, onSelect: () => void router.push(`/servers/${props.id}/${c.id}`) })),
 )
 const serverMenu = computed(() => {
-  const items: MenuItem[] = [{ label: t('server.members'), icon: Users, onSelect: () => void openMembers() }]
+  const items: MenuItem[] = [
+    { label: t('server.members'), icon: Users, onSelect: () => void openMembers() },
+    ...(server.value?.role ? [{ label: t('server.notify.title'), icon: Bell, onSelect: () => (notifyOpen.value = true) }] : []),
+  ]
   if (admin.value && server.value?.approval)
     items.push({
       label: server.value.requests ? t('server.requestsCount', { n: server.value.requests }) : t('server.requests'),
@@ -361,13 +397,18 @@ const serverMenu = computed(() => {
             <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
             <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
             <ReplyBar v-if="replying" :message="replying" @cancel="replying = undefined" />
-            <Composer :key="current?.id" :draft-key="current ? `channel:${current.id}` : undefined" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
+            <Composer :key="current?.id" :draft-key="current ? `channel:${current.id}` : undefined" :label="t('chats.message')" :placeholder="t('server.messageChannel', { name: current?.name ?? '' })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping" :members="everyone">
             </Composer>
           </div>
         </template>
       </section>
     </div>
 
+    <Slideover v-model:open="notifyOpen" :title="t('server.notify.title')" :description="server?.name">
+      <template #body>
+        <RadioGroup :model-value="server?.notify || 'mentions'" :label="t('server.notify.question')" :options="notifyOptions" @update:model-value="setNotify" />
+      </template>
+    </Slideover>
     <Slideover v-model:open="membersOpen" :title="t('server.members')" :description="server?.name">
       <template #body>
         <ul class="flex flex-col gap-1">

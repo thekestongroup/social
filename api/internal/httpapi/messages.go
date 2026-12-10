@@ -226,6 +226,49 @@ func (a *API) mentions(ctx context.Context, c *caller, body string) []string {
 	return ids
 }
 
+// membersOf: who's in a chat, or in a channel's server (as a set), for
+// mentionsIn.
+func (a *API) membersOf(ctx context.Context, chatID, channelID *string) map[string]string {
+	var ids []string
+	switch {
+	case chatID != nil:
+		ids, _ = a.st.ChatMemberIDs(ctx, *chatID)
+	case channelID != nil:
+		if ch, err := a.st.Channel(ctx, *channelID); err == nil {
+			ids, _ = a.st.ServerMemberIDs(ctx, ch.ServerID)
+		}
+	}
+	set := make(map[string]string, len(ids))
+	for _, id := range ids {
+		set[id] = ""
+	}
+	return set
+}
+
+// mentionsIn: those a message @mentions: anyone in its chat or server
+// (whatever their mention settings), and others the sender may mention
+// anywhere (members: those in the chat or server).
+func (a *API) mentionsIn(ctx context.Context, c *caller, body string, members map[string]string) []string {
+	handles := text.Mentions(body)
+	if len(handles) == 0 {
+		return nil
+	}
+	users, err := a.st.UsersByHandles(ctx, handles)
+	if err != nil {
+		slog.WarnContext(ctx, "mentions", "error", err)
+		return nil
+	}
+	var ids []string
+	for i := range users {
+		if _, in := members[users[i].ID]; in {
+			ids = append(ids, users[i].ID)
+		} else if ok, err := a.st.MayMention(ctx, c.user, &users[i]); err == nil && ok {
+			ids = append(ids, users[i].ID)
+		}
+	}
+	return ids
+}
+
 func truncate(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
@@ -502,7 +545,7 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	if !ok {
 		return
 	}
-	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att, a.mentions(r.Context(), c, body), replyTo)
+	m, err := a.st.AddMessage(r.Context(), &id, nil, c.user.ID, body, att, a.mentionsIn(r.Context(), c, body, a.membersOf(r.Context(), &id, nil)), replyTo)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -988,23 +1031,47 @@ func (a *API) sendChannelMessage(w http.ResponseWriter, r *http.Request, c *call
 	if !ok {
 		return
 	}
-	m, err := a.st.AddMessage(r.Context(), nil, &ch.ID, c.user.ID, body, att, a.mentions(r.Context(), c, body), replyTo)
+	levels, err := a.st.ServerNotifyLevels(r.Context(), s.ID)
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	if ids, err := a.st.ServerMemberIDs(r.Context(), s.ID); err == nil {
-		a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ServerID: s.ID, ChannelID: ch.ID, MessageID: m.ID})
-		// Those it mentions who are in the server (who can read it).
-		text, att := preview(m)
-		where, url, tag := s.Name+" #"+ch.Name, "/servers/"+s.ID+"/"+ch.ID, "channel-"+ch.ID
-		mentioned := intersect(m.MentionIDs, ids)
-		a.notifyMentions(c, mentioned, where, englishText(text, att), url, tag)
-		// Whoever wrote the message it replies to (unless it mentions them already).
-		if m.ReplyTo != nil && m.ReplyTo.AuthorID != "" && !slices.Contains(mentioned, m.ReplyTo.AuthorID) && slices.Contains(ids, m.ReplyTo.AuthorID) {
-			a.notifyReply(r.Context(), c, m, m.ReplyTo.AuthorID, where, url, tag)
+	// Anyone in the server can be @mentioned there (others as anywhere else).
+	m, err := a.st.AddMessage(r.Context(), nil, &ch.ID, c.user.ID, body, att, a.mentionsIn(r.Context(), c, body, levels), replyTo)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	ids := make([]string, 0, len(levels))
+	for id := range levels {
+		ids = append(ids, id)
+	}
+	a.hub.Publish(r.Context(), live.Event{To: ids, Type: "message", ServerID: s.ID, ChannelID: ch.ID, MessageID: m.ID})
+	// Who's told, by what they've chosen for the server: those it mentions
+	// and whoever it replies to (unless they chose nothing), and everyone
+	// else who chose every message.
+	heard := func(id string) bool { l, ok := levels[id]; return ok && l != "none" && id != c.user.ID }
+	snippet, kind := preview(m)
+	where, url, tag := s.Name+" #"+ch.Name, "/servers/"+s.ID+"/"+ch.ID, "channel-"+ch.ID
+	var mentioned []string
+	for _, id := range m.MentionIDs {
+		if heard(id) {
+			mentioned = append(mentioned, id)
 		}
 	}
+	a.notifyMentions(c, mentioned, where, englishText(snippet, kind), url, tag)
+	told := slices.Clone(mentioned)
+	if m.ReplyTo != nil && m.ReplyTo.AuthorID != "" && !slices.Contains(told, m.ReplyTo.AuthorID) && heard(m.ReplyTo.AuthorID) {
+		a.notifyReply(r.Context(), c, m, m.ReplyTo.AuthorID, where, url, tag)
+		told = append(told, m.ReplyTo.AuthorID)
+	}
+	var everything []string
+	for id, l := range levels {
+		if l == "all" && heard(id) && !slices.Contains(told, id) {
+			everything = append(everything, id)
+		}
+	}
+	a.notifyChannel(r.Context(), c, m, everything, where, url, tag)
 	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }
 
@@ -1122,7 +1189,7 @@ func (a *API) editMessage(w http.ResponseWriter, r *http.Request, c *caller) {
 		invalid(w, "messageTooLong", "Messages can be up to 4,000 characters.")
 		return
 	}
-	if err := a.st.EditMessage(r.Context(), m.ID, c.user.ID, body, a.mentions(r.Context(), c, body)); err != nil {
+	if err := a.st.EditMessage(r.Context(), m.ID, c.user.ID, body, a.mentionsIn(r.Context(), c, body, a.membersOf(r.Context(), m.ChatID, m.ChannelID))); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			forbidden(w, "editOwn", "You can only edit your own messages.")
 			return

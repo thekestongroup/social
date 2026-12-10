@@ -44,7 +44,9 @@ export function parse(s: string): Part[] {
 /** The @username being typed just before the cursor (for suggestions), if any. */
 export function mentionAt(s: string, cursor: number): { start: number; query: string } | undefined {
   const before = s.slice(0, cursor)
-  const m = /(^|[^\p{L}\p{N}_@#./&=])@([A-Za-z0-9_]{0,30})$/u.exec(before)
+  // A username, or an email address ("@ben@example.com") to find someone by.
+  const m = /(^|[^\p{L}\p{N}_@#./&=])@([A-Za-z0-9_](?:[A-Za-z0-9_.+-]*(?:@[A-Za-z0-9.-]*)?)?|)$/u.exec(before)
+  if (m && m[2].length > 254) return undefined
   if (!m) return undefined
   return { start: cursor - m[2].length - 1, query: m[2] }
 }

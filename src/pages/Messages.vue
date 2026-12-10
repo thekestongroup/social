@@ -276,7 +276,7 @@ function preview(c: Chat) {
           <!-- Who's typing: just above the box, where it's seen (on a phone too, with the keyboard up). -->
           <TypingIndicator :names="typing.names.value" class="px-1 pb-1" />
           <ReplyBar v-if="replying" :message="replying" @cancel="replying = undefined" />
-          <Composer :key="id" :draft-key="`chat:${id}`" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping">
+          <Composer :key="id" :draft-key="`chat:${id}`" :label="t('chats.message')" :placeholder="t('chats.messageTo', { name: chatName(chat) })" enter-sends :submit-label="t('composer.send')" :send="send" :typing="sayTyping" :members="chat?.members">
           </Composer>
         </div>
       </template>

@@ -29,8 +29,8 @@
     "someone": "Someone",
     "personal": "Personal account",
     "find": "Find people",
-    "findHelper": "Search your organisation by name, username or email, personal accounts by name or username, and other organisations by email address.",
-    "findHelperPersonal": "Search by name or username. Find people at organisations by their email address.",
+    "findHelper": "Type someone’s name, {'@'}username or email address. ↑ and ↓ to move, Enter to pick.",
+    "findHelperPersonal": "Type someone’s {'@'}username or email address. ↑ and ↓ to move, Enter to pick.",
     "searching": "Searching",
     "noOne": "No one found.",
     "people": "People"
@@ -427,7 +427,18 @@
     "noRequests": "No one's waiting to join.",
     "approve": "Approve",
     "decline": "Decline",
-    "couldntAnswer": "Couldn't answer that request"
+    "couldntAnswer": "Couldn't answer that request",
+    "notify": {
+      "title": "Notifications",
+      "question": "What should we tell you about?",
+      "all": "Every message",
+      "allHint": "Every new message in every channel.",
+      "mentions": "Only {'@'}mentions",
+      "mentionsHint": "When someone mentions you or replies to you.",
+      "none": "Nothing",
+      "noneHint": "No notifications from this server.",
+      "couldnt": "Couldn’t change your notifications"
+    }
   },
   "tags": {
     "description": "Posts with this hashtag.",
