@@ -41,17 +41,25 @@ export async function uploadVideo(
   const u = up
   const have = new Set(u.received)
   const todo = Array.from({ length: u.parts }, (_, n) => n).filter((n) => !have.has(n))
+  // Finished parts, plus how far each part on its way has got.
   let sent = file.size - todo.reduce((sum, n) => sum + partLength(u, file.size, n), 0)
-  progress(sent, file.size)
+  const going = new Map<number, number>()
+  const report = () => progress(Math.min(file.size, sent + [...going.values()].reduce((a, b) => a + b, 0)), file.size)
+  report()
 
   let next = 0
   const sender = async () => {
     while (next < todo.length) {
       const n = todo[next++]
       const from = n * u.partSize
-      await retrying(() => api.uploadPart(u.id, n, file.slice(from, from + u.partSize), signal), signal)
+      await retrying(() => {
+        going.set(n, 0)
+        report()
+        return api.uploadPart(u.id, n, file.slice(from, from + u.partSize), (loaded) => (going.set(n, loaded), report()), signal)
+      }, signal)
+      going.delete(n)
       sent += partLength(u, file.size, n)
-      progress(sent, file.size)
+      report()
     }
   }
   await Promise.all(Array.from({ length: together }, sender))

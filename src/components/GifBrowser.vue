@@ -4,7 +4,7 @@
 // everyday searches (hello, lol, love …); stickers start on what's trending.
 // The star on each GIF adds it to your favourites (or takes it off).
 import { ArrowLeft, Search, Star, TrendingUp } from '@lucide/vue'
-import { Button, Input, Spinner } from '@thekestongroup/ui'
+import { Button, Input, Spinner, Picture } from '@thekestongroup/ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Gif } from '../lib/api'
 import { gifCover, searchGifs } from '../lib/giphy'
@@ -144,7 +144,15 @@ const heading = computed(() => (view.value === 'favourites' ? t('gifs.favourites
             class="block w-full overflow-hidden rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             @click="emit('pick', g)"
           >
-            <img :src="g.preview || g.url" :alt="g.title || t('attachments.gif')" class="w-full" loading="lazy" />
+            <!-- Space kept at its shape while it loads, then it fades in. -->
+            <Picture
+              :src="g.preview || g.url"
+              :alt="g.title || t('attachments.gif')"
+              :width="stickers ? undefined : g.width || undefined"
+              :height="stickers ? undefined : g.height || undefined"
+              :fit="stickers ? 'contain' : 'cover'"
+              :class="['w-full', stickers ? 'aspect-square bg-transparent' : 'bg-ink/10']"
+            />
           </button>
           <GifStar v-if="!stickers" :gif="g" />
         </div>

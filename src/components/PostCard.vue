@@ -4,7 +4,7 @@
 import { Globe, Heart, Link2, MessageCircle, Trash2, Users } from '@lucide/vue'
 import { Avatar, Button, Card, ConfirmDialog, Menu, RelativeTime, Tooltip, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count, me } from '../lib/session'
 import Attachments from './Attachments.vue'
@@ -73,13 +73,26 @@ const more = computed(() => [
   },
   ...(mine.value ? [{ label: t('common.delete'), icon: Trash2, onSelect: () => (confirming.value = true) }] : []),
 ])
+
+// Anywhere on the card (but its links, buttons and media) opens the post and
+// its replies. The time is the keyboard's way there.
+const router = useRouter()
+function open(e: MouseEvent) {
+  if (props.standalone || e.defaultPrevented) return
+  const at = e.target as Element | null
+  if (at?.closest('a, button, input, textarea, select, label, video, audio, [role="button"], [role="menuitem"], [contenteditable="true"], [data-no-open]')) return
+  if (window.getSelection()?.toString()) return
+  const to = `/posts/${props.post.id}`
+  if (e.metaKey || e.ctrlKey) window.open(to, '_blank')
+  else void router.push(to)
+}
 </script>
 
 <template>
   <!-- Like, reply and reactions sit in the card's footer, under a line
        right across. Its sides are 8px less than the body's so the ghost
        buttons' icons line up with the text above. -->
-  <Card as="article" padding="md" :ui="{ footer: 'justify-start gap-1 px-2 py-2 sm:px-4 sm:py-2' }">
+  <Card as="article" padding="md" :ui="{ footer: 'justify-start gap-1 px-2 py-2 sm:px-4 sm:py-2' }" :class="!standalone && 'cursor-pointer'" @click="open">
     <div class="flex flex-col gap-3">
       <header class="flex items-start gap-3">
         <RouterLink :to="`/directory/${post.author.id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus">

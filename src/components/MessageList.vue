@@ -3,7 +3,7 @@
 // bottom as messages arrive, unless you've scrolled up to read.
 import { Check, CheckCheck, Copy, CornerUpLeft, Link2, Pencil, Reply, Smile, Trash2 } from '@lucide/vue'
 import { Avatar, Button, ConfirmDialog, ContextMenu, Emoji, EmojiPicker, InputRichText, Menu, RelativeTime, useNotifications, type ContextMenuItem, EmojiText } from '@thekestongroup/ui'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { api, type Message, type Read, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
@@ -130,11 +130,29 @@ const menuItems = computed<ContextMenuItem[]>(() => {
 })
 const mayEdit = (m: Message) => m.author?.id === me.value?.user.id && !m.deleted && !!me.value?.can.edit && !tooOld(m)
 
+// Near the bottom (within a screenful's fifth, at least 150px): new messages,
+// and pictures in them that load a moment later, keep it at the bottom.
 let atBottom = true
 function scrolled() {
   const el = list.value
-  if (el) atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  if (el) atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < Math.max(150, el.clientHeight / 5)
 }
+let grows: ResizeObserver | undefined
+watch(list, (el) => {
+  grows?.disconnect()
+  if (!el || typeof ResizeObserver === 'undefined') return
+  grows = new ResizeObserver(() => {
+    if (atBottom) el.scrollTop = el.scrollHeight
+  })
+  watchAll()
+})
+// Each message (observing one twice does nothing): new ones as they come.
+function watchAll() {
+  const el = list.value
+  if (el && grows) for (const child of el.children) grows.observe(child)
+}
+watch(() => props.messages.length, () => void nextTick(watchAll))
+onBeforeUnmount(() => grows?.disconnect())
 function toBottom(force = false) {
   void nextTick(() => {
     if (list.value && (force || atBottom)) list.value.scrollTop = list.value.scrollHeight
@@ -210,14 +228,22 @@ async function copyLink(m: Message) {
 const route = useRoute()
 const target = computed(() => (typeof route.query.message === 'string' ? route.query.message : undefined))
 const lit = ref<string>()
+const glow = ref<string>()
+// Lights a message up for a moment: fades in, holds, fades out.
+function light(id: string) {
+  glow.value = id
+  lit.value = undefined
+  requestAnimationFrame(() => requestAnimationFrame(() => (lit.value = id)))
+  setTimeout(() => lit.value === id && (lit.value = undefined), 2000)
+  setTimeout(() => glow.value === id && (glow.value = undefined), 2600)
+}
 // A reply's quote: to the message it replies to, lit up for a moment (if
 // it's loaded; older ones aren't).
 function goTo(id: string) {
   const el = document.getElementById(`message-${id}`)
   if (!el) return
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  lit.value = id
-  setTimeout(() => lit.value === id && (lit.value = undefined), 2500)
+  light(id)
 }
 let found: string | undefined
 let tries = 0
@@ -230,8 +256,7 @@ watch(
       void nextTick(() => {
         document.getElementById(`message-${id}`)?.scrollIntoView({ block: 'center' })
         atBottom = false
-        lit.value = id
-        setTimeout(() => lit.value === id && (lit.value = undefined), 2500)
+        light(id)
       })
     } else if (props.hasMore && tries++ < 20) emit('older')
   },
@@ -314,12 +339,14 @@ function startsGroup(i: number) {
         // The highlight's instant on hover; only a message opened from a
         // link fades back slowly after lighting up.
         'group relative flex gap-3 rounded-lg px-2 pointer-fine:hover:bg-hover',
-        target === m.id && 'transition-colors duration-700',
+        // Lit up (opened from a link or a reply's quote): fades in, holds, and
+        // fades out again, so it's easy to spot.
+        glow === m.id && 'transition-[background-color,box-shadow] duration-500 ease-out',
         menuOpen && menuFor?.id === m.id && 'pointer-fine:bg-hover',
         'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
         sheetFor?.id === m.id && 'bg-hover',
         startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5',
-        lit === m.id && 'bg-hover ring-2 ring-focus ring-inset',
+        lit === m.id && 'bg-focus/15 ring-2 ring-focus ring-inset',
       ]"
       @pointerdown="holdStart(m, $event)"
       @pointermove="holdMove"
@@ -336,7 +363,8 @@ function startsGroup(i: number) {
       </div>
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <p v-if="startsGroup(i)" class="text-sm">
-          <span class="font-bold"><EmojiText :text="displayName(m.author) ?? ''" :jumbo="false" /></span>
+          <RouterLink v-if="m.author" :to="`/directory/${m.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(m.author) ?? ''" :jumbo="false" /></RouterLink>
+          <span v-else class="font-bold"><EmojiText :text="displayName(m.author) ?? ''" :jumbo="false" /></span>
           <span v-if="m.author && !m.author.personal && m.author.organisationId !== me?.organisation.id" class="text-ink/65"> · {{ m.author.organisation }}</span>
           <RelativeTime :date="m.createdAt" class="ml-1.5 text-xs text-ink/65" />
           <span v-if="i === receiptAt && receipt" class="ml-1.5 inline-flex items-center gap-1 align-middle text-xs text-ink/65">
@@ -387,6 +415,9 @@ function startsGroup(i: number) {
         :class="[
           'absolute -top-4 right-3 z-10 flex items-center gap-0.5 rounded-md border border-ink/10 bg-surface-elevated p-0.5 shadow-sm',
           'invisible group-hover:visible group-focus-within:visible has-aria-expanded:visible pointer-coarse:hidden',
+          // Buttons animate their own visibility: off here, so the emoji and
+          // icons show and hide with the bar, not after it.
+          '[&_*]:transition-none',
         ]"
       >
         <Button
@@ -409,7 +440,7 @@ function startsGroup(i: number) {
     </li>
   </ol>
     <template #panel="{ close }">
-      <EmojiPicker :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
+      <EmojiPicker autofocus gutter="md" :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
     </template>
   </ContextMenu>
   </div>

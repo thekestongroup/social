@@ -2,9 +2,10 @@
 // Write something and attach pictures, GIFs, voice messages or videos. Files
 // upload as soon as they're picked, so sending is quick. Used for messages
 // (chats and channels) and posts.
-import { ImagePlus, Keyboard, SendHorizontal, Smile, Video, X } from '@lucide/vue'
-import { ActionList, Avatar, Button, Card, Drawer, Emoji, emojiNamed, emojiSkin, InputRichText, loadEmoji, Progress, searchEmoji, Spinner, useNotifications, type ActionListItem, type EmojiInfo } from '@thekestongroup/ui'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ImagePlus, Keyboard, SendHorizontal, Smile, Trash2, Video, X } from '@lucide/vue'
+import { ActionList, AudioPlayer, Avatar, Button, Card, Drawer, Emoji, emojiNamed, emojiSkin, InputRichText, loadEmoji, Progress, searchEmoji, Spinner, useNotifications, type ActionListItem, type EmojiInfo } from '@thekestongroup/ui'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
 import { displayName } from '../lib/nicknames'
 import { useKeyboard } from '../lib/keyboard'
@@ -90,7 +91,7 @@ const canSend = computed(
 )
 const gifs = computed(() => props.allow.includes('gif') && me.value?.can.gifs)
 
-async function add(kind: 'image' | 'voice' | 'video', file: Blob, name: string, duration?: number) {
+async function add(kind: 'image' | 'voice' | 'video', file: Blob, name: string, duration?: number, trim?: [number, number]) {
   const p: Pending = { key: next++, kind, name, preview: kind === 'image' ? URL.createObjectURL(file) : undefined }
   pending.value.push(p)
   const item = pending.value[pending.value.length - 1]
@@ -100,7 +101,7 @@ async function add(kind: 'image' | 'voice' | 'video', file: Blob, name: string, 
     const up =
       kind === 'video' && file instanceof File
         ? await uploadVideo(file, info, (sent, total) => (item.progress = sent / total))
-        : await api.upload(kind, file, info)
+        : await api.upload(kind, file, { ...info, trim })
     item.uploaded = { kind, mediaId: up.id, url: up.url, contentType: up.contentType, duration: info.duration, width: up.width || undefined, height: up.height || undefined }
   } catch (e) {
     item.error = e instanceof Error ? e.message : String(e)
@@ -164,9 +165,57 @@ function input(value: string) {
   props.typing()
 }
 
+// A new recording: played back and trimmed here, then sent.
+const review = ref<{ blob: Blob; url: string; seconds: number; trim: [number, number]; waveform?: number[] }>()
 function recorded(blob: Blob, seconds: number) {
-  void add('voice', blob, t('attachments.voice'), seconds)
+  dropReview()
+  const r = { blob, url: URL.createObjectURL(blob), seconds, trim: [0, seconds] as [number, number], waveform: undefined as number[] | undefined }
+  review.value = r
+  void levels(blob).then((w) => review.value?.url === r.url && (review.value.waveform = w))
 }
+function dropReview() {
+  if (review.value) URL.revokeObjectURL(review.value.url)
+  review.value = undefined
+}
+// Its waveform, worked out here (the server makes the sent one's).
+async function levels(blob: Blob, bars = 48): Promise<number[] | undefined> {
+  try {
+    const ctx = new AudioContext()
+    const audio = await ctx.decodeAudioData(await blob.arrayBuffer())
+    void ctx.close()
+    const data = audio.getChannelData(0)
+    const size = Math.max(1, Math.floor(data.length / bars))
+    const out = Array.from({ length: bars }, (_, i) => {
+      let sum = 0
+      for (let j = i * size; j < Math.min((i + 1) * size, data.length); j++) sum += data[j]! * data[j]!
+      return Math.sqrt(sum / size)
+    })
+    const top = Math.max(...out, 0.001)
+    return out.map((v) => v / top)
+  } catch {
+    return undefined
+  }
+}
+// Send: only the trimmed part (cut by the server), along with anything else
+// in the box.
+const sendingVoice = ref(false)
+async function sendVoice() {
+  const r = review.value
+  if (!r || sendingVoice.value) return
+  sendingVoice.value = true
+  const [from, to] = r.trim
+  const trimmed = from > 0.05 || to < r.seconds - 0.05
+  try {
+    await add('voice', r.blob, t('attachments.voice'), trimmed ? to - from : r.seconds, trimmed ? [from, to] : undefined)
+    dropReview()
+    if (pending.value.some((p) => p.error)) return
+    await nextTick()
+    await submit()
+  } finally {
+    sendingVoice.value = false
+  }
+}
+onBeforeUnmount(dropReview)
 
 function remove(p: Pending) {
   if (p.preview?.startsWith('blob:')) URL.revokeObjectURL(p.preview)
@@ -203,6 +252,7 @@ function insertEmoji(e: string) {
 // keyboard to go back. Its handle makes it the full height of the screen.
 const panel = ref(false)
 const tall = ref(false)
+
 function togglePanel() {
   if (panel.value) {
     panel.value = false
@@ -274,6 +324,20 @@ function pickEmoji(item: ActionListItem | undefined) {
 // own suggestions (tapping one keeps the keyboard up).
 const suggestions = ref<User[]>([])
 const { phone, inset } = useKeyboard()
+
+// On a page that scrolls (a post and its replies, under the box), what's
+// fixed along the bottom of the screen (the emoji panel, the suggestions
+// bar) would cover the end of the page: room is added below it, so all of
+// it can still be scrolled into view. Pages that fill the screen (chats)
+// make room themselves.
+const route = useRoute()
+const covering = computed(() => {
+  if (!phone.value || route.meta.fill) return 0
+  if (panel.value) return Math.min(window.innerHeight * 0.5, 26 * 16)
+  return suggestions.value.length || emojiMatches.value.length ? 44 : 0
+})
+watch(covering, (px) => (document.body.style.paddingBottom = px ? `${px}px` : ''), { immediate: true })
+onBeforeUnmount(() => (document.body.style.paddingBottom = ''))
 const boxWrap = ref<HTMLElement>()
 // Where the list goes (computer): by the @, above it, or below it if
 // there's no room above.
@@ -368,6 +432,25 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
 
 <template>
   <form ref="form" class="flex flex-col gap-2" @submit.prevent="submit">
+    <!-- A new voice message: play it back, trim it, then send it (or delete it). -->
+    <div v-if="review" class="flex flex-col gap-1.5" role="group" :aria-label="t('voice.review')">
+      <div class="flex items-center gap-2">
+        <AudioPlayer
+          :src="review.url"
+          :label="t('voice.review')"
+          :duration="review.seconds"
+          :waveform="review.waveform"
+          v-model:trim="review.trim"
+          class="min-w-0 flex-1"
+        />
+        <Button variant="ghost" size="sm" square type="button" :aria-label="t('voice.discard')" :title="t('voice.discard')" @click="dropReview"><Trash2 /></Button>
+        <Button variant="primary" size="sm" type="button" :status="sendingVoice ? 'loading' : 'idle'" @click="sendVoice">
+          <SendHorizontal class="size-4" aria-hidden="true" />
+          {{ t('composer.send') }}
+        </Button>
+      </div>
+      <p class="text-xs text-ink/65">{{ t('voice.trimHint') }}</p>
+    </div>
     <ul v-if="pending.length" class="flex flex-wrap gap-2" :aria-label="t('composer.attached')">
       <template v-for="p in pending" :key="p.key">
       <!-- A GIF: just the GIF, with × to take it off before sending. -->
@@ -528,7 +611,7 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
         </template>
         <ExpressionPicker start="emoji" :gifs="!!gifs" @gif="addGif" @emoji="insertEmoji" />
       </template>
-      <VoiceRecorder v-if="allow.includes('voice')" @recorded="recorded" />
+      <VoiceRecorder v-if="allow.includes('voice') && !review" @recorded="recorded" />
       <div class="ml-auto flex items-center gap-2">
         <slot name="actions" />
         <Button type="submit" variant="primary" size="sm" :disabled="!canSend" :status="sending ? 'loading' : 'idle'">
@@ -543,7 +626,7 @@ const seconds = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(
          full height of the screen. -->
     <template v-if="phone">
       <div v-if="panel" class="h-[min(50dvh,26rem)] shrink-0" aria-hidden="true" />
-      <Drawer v-model:open="panel" v-model:expanded="tall" :title="t('expressions.label')" :modal="false">
+      <Drawer v-model:open="panel" v-model:expanded="tall" :title="t('expressions.label')" :modal="false" :ui="{ body: 'px-0' }">
         <ExpressionTabs :start="'emoji'" :gifs="!!gifs" phone class="min-h-0 flex-1" @emoji="insertEmoji" @gif="panelGif" @backspace="backspace" />
       </Drawer>
     </template>

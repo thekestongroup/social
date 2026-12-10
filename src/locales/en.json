@@ -169,7 +169,8 @@
     "videoTooBig": "Videos can be up to {gb} GB.",
     "videoTooLong": "Videos can be up to {minutes} minutes long.",
     "uploadIncomplete": "Some of the video hasn't arrived yet.",
-    "alreadyUploaded": "That's already uploaded."
+    "alreadyUploaded": "That's already uploaded.",
+    "trimFailed": "That recording couldn't be trimmed. Try again, or send it as it is."
   },
   "common": {
     "tryAgain": "Try again",
@@ -279,8 +280,14 @@
   "voice": {
     "noMicrophone": "Couldn't use your microphone",
     "noMicrophoneDescription": "Allow Keston Social to use it in your browser, then try again.",
-    "record": "Record a voice message",
-    "stop": "Stop {time}"
+    "record": "Record a voice message (hold to record, or tap to start and stop)",
+    "stop": "Stop {time}",
+    "recording": "Recording {time}",
+    "release": "Let go to finish",
+    "review": "Your voice message",
+    "trimHint": "Drag the handles to trim the start and end.",
+    "discard": "Delete recording",
+    "use": "Add to message"
   },
   "videos": {
     "post": "Post a video",
@@ -506,7 +513,13 @@
     "shared": "Shared",
     "notShared": "Not shared",
     "on": "On",
-    "off": "Off"
+    "off": "Off",
+    "playback": "Playing",
+    "playbackDescription": "How voice messages play, wherever you use Keston Social.",
+    "autoContinueVoice": {
+      "label": "Auto Continue Voice Notes",
+      "helper": "When a voice message finishes, the next one straight after it plays too."
+    }
   },
   "reactions": {
     "add": "Add a reaction",

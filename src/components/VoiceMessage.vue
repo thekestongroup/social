@@ -2,6 +2,8 @@
 import { ref as moduleRef } from 'vue'
 // One speed for every voice message, like most chat apps.
 const speed = moduleRef(1)
+// The voice messages on screen, by message, to play the next one on.
+const players = new Map<string, () => void>()
 </script>
 
 <script setup lang="ts">
@@ -14,7 +16,7 @@ const speed = moduleRef(1)
 // they're playing, where they are now, moving live. On someone else's you see
 // your own heard parts, plus where anyone else listening right now is.
 import { AudioPlayer } from '@thekestongroup/ui'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, type Attachment, type Message } from '../lib/api'
 import { onLive } from '../lib/live'
@@ -35,6 +37,23 @@ const props = defineProps<{
 const { t } = useI18n()
 
 const rate = speed
+
+// ── Auto Continue Voice Notes ───────────────────────────────────────────
+// Played to the end: the message straight after it, if it's a voice message
+// too, plays next (unless they've turned it off in Settings).
+const player = ref<{ play: () => void }>()
+const setPlayer = (p: unknown) => (player.value = (p as { play: () => void } | null) ?? undefined)
+onMounted(() => props.message && players.set(props.message.id, () => player.value?.play()))
+onBeforeUnmount(() => props.message && players.get(props.message.id) && players.delete(props.message.id))
+function playNext() {
+  if (!props.message || me.value?.preferences?.autoContinueVoice === false) return
+  let el = document.getElementById(`message-${props.message.id}`)?.nextElementSibling
+  while (el && !el.id.startsWith('message-')) el = el.nextElementSibling
+  const next = el && players.get(el.id.slice('message-'.length))
+  if (!next) return
+  el!.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  next()
+}
 
 const mine = computed(() => !!props.message?.author && props.message.author.id === me.value?.user.id)
 const tracked = computed(() => !!props.message && !!props.voice.mediaId)
@@ -210,6 +229,7 @@ const listening = computed(() =>
     <!-- Your own: their progress in blue, your own playback in the accent colour. -->
     <AudioPlayer
       v-if="mine"
+      :ref="setPlayer"
       v-model:rate="rate"
       :src="voice.url!"
       :label="label"
@@ -221,10 +241,12 @@ const listening = computed(() =>
       :marker="friend?.position"
       :marker-playing="friend?.playing"
       :marker-rate="friend?.rate"
+      @ended="playNext"
     />
     <!-- Someone else's: yours, and anyone listening now. -->
     <AudioPlayer
       v-else
+      :ref="setPlayer"
       v-model:rate="rate"
       :src="voice.url!"
       :label="label"
@@ -239,7 +261,7 @@ const listening = computed(() =>
       @update:listened="onHeard"
       @play="onPlay"
       @pause="onPause"
-      @ended="onPause"
+      @ended="onPause(), playNext()"
       @timeupdate="onTime"
     />
     <p v-if="listening" class="text-xs text-ink/65" aria-live="polite">{{ listening }}</p>
