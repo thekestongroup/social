@@ -274,6 +274,7 @@ type FollowCounts struct {
 	Followers int  `json:"followers"`
 	Following int  `json:"following"`
 	Followed  bool `json:"followed"` // the viewer follows them
+	Likes     int  `json:"likes"`    // likes on all their posts, videos and shorts
 }
 
 func (s *Store) FollowCounts(ctx context.Context, viewer, id string) (FollowCounts, error) {
@@ -281,7 +282,9 @@ func (s *Store) FollowCounts(ctx context.Context, viewer, id string) (FollowCoun
 	err := s.DB.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM follows WHERE followee_id = $2),
 		(SELECT count(*) FROM follows WHERE follower_id = $2),
-		EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2)`, viewer, id).
-		Scan(&c.Followers, &c.Following, &c.Followed)
+		EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2),
+		(SELECT count(*) FROM post_likes l JOIN posts p ON p.id = l.post_id
+		  WHERE p.author_id = $2 AND p.deleted_at IS NULL)`, viewer, id).
+		Scan(&c.Followers, &c.Following, &c.Followed, &c.Likes)
 	return c, err
 }

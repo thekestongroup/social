@@ -39,6 +39,8 @@ export function useSwipeBack(el: Ref<HTMLElement | undefined>, list: string) {
   function start(e: TouchEvent) {
     const t = e.touches[0]
     if (!phone() || !t || e.touches.length > 1 || settling.value) return
+    // From the screen's very left edge: that opens the sidebar (Keston UI's AppShell).
+    if (t.clientX <= 24) return
     // Text boxes, sliders (voice messages) and rows that scroll sideways keep their own.
     const target = e.target as HTMLElement
     if (target.closest('input, textarea, [contenteditable="true"], [role="slider"], [data-no-swipe]')) return

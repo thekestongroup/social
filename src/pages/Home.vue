@@ -47,7 +47,7 @@ const placeholder = computed(() =>
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
+  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:gap-6 sm:p-6">
     <h1 tabindex="-1" class="text-2xl font-bold outline-none">
       <span class="sr-only">{{ t('titles.home') }}</span>
       <span aria-hidden="true">{{ greeting }}</span>
@@ -59,8 +59,11 @@ const placeholder = computed(() =>
         </template>
       </Composer>
     </Card>
+    <!-- Full width: sharing it, and on a phone the line runs edge to edge. -->
     <Tabs
       v-model="tab"
+      block
+      bleed
       :label="t('home.whichPosts')"
       :tabs="[
         { value: 'all', label: t('home.forYou') },

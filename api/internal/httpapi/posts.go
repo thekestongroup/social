@@ -193,6 +193,36 @@ func (a *API) deletePost(w http.ResponseWriter, r *http.Request, c *caller) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// PUT /api/posts/{id}/repost {on}: share it with your followers (not your
+// own, nor a reply).
+func (a *API) repost(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	p, err := a.st.Post(r.Context(), c.viewer(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if in.On && (p.Author.ID == c.user.ID || p.ReplyTo != nil) {
+		invalid(w, "cantRepost", "You can't repost your own posts or replies.")
+		return
+	}
+	if err := a.st.Repost(r.Context(), p.ID, c.user.ID, in.On); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	p, err = a.st.Post(r.Context(), c.viewer(), p.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reposts": p.Reposts, "reposted": p.Reposted, "repostedBy": p.RepostedBy})
+}
+
 func (a *API) like(w http.ResponseWriter, r *http.Request, c *caller) {
 	var in struct {
 		On bool `json:"on"`

@@ -1,16 +1,18 @@
 <script setup lang="ts">
 // A post in the feed (or a video or Short): who, when, what, and likes and
 // replies.
-import { Globe, Heart, Link2, MessageCircle, Trash2, Users } from '@lucide/vue'
+import { Globe, Heart, Link2, MessageCircle, Repeat2, Trash2, Users } from '@lucide/vue'
 import { Avatar, Button, Card, ConfirmDialog, Menu, RelativeTime, Tooltip, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count, me } from '../lib/session'
+import PersonMenu from './PersonMenu.vue'
 import Attachments from './Attachments.vue'
 import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
 import RichText from './RichText.vue'
+import { useReposts } from '../lib/reposts'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -21,9 +23,12 @@ const props = defineProps<{
   standalone?: boolean
   /** Shown under the post it replies to: no "Replying to". */
   inThread?: boolean
+  /** Under its video (a video's page): no title or video of its own. */
+  underVideo?: boolean
 }>()
 const emit = defineEmits<{ deleted: [id: string] }>()
 const { notify } = useNotifications()
+const reposts = useReposts()
 
 const mine = computed(() => props.post.author.id === me.value?.user.id)
 const outsider = computed(() => !props.post.author.personal && props.post.author.organisationId !== me.value?.organisation.id)
@@ -94,14 +99,19 @@ function open(e: MouseEvent) {
        buttons' icons line up with the text above. -->
   <Card as="article" padding="md" :ui="{ footer: 'justify-start gap-1 px-2 py-2 sm:px-4 sm:py-2' }" :class="!standalone && 'cursor-pointer'" @click="open">
     <div class="flex flex-col gap-3">
+      <p v-if="post.repostedBy?.length" class="-mb-1 flex items-center gap-1.5 text-sm font-bold text-ink/65">
+        <Repeat2 class="size-4" aria-hidden="true" /> {{ reposts.repostedBy(post) }}
+      </p>
       <header class="flex items-start gap-3">
-        <RouterLink :to="`/directory/${post.author.id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus">
-          <Avatar :user="avatarOf(post.author)" size="md" decorative />
-          <span class="sr-only">{{ displayName(post.author) }}</span>
-        </RouterLink>
+        <PersonMenu :user="post.author" as="div" class="shrink-0">
+          <RouterLink :to="`/directory/${post.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
+            <Avatar :user="avatarOf(post.author)" size="md" decorative />
+            <span class="sr-only">{{ displayName(post.author) }}</span>
+          </RouterLink>
+        </PersonMenu>
         <div class="flex min-w-0 flex-1 flex-col">
           <p class="flex flex-wrap items-baseline gap-x-1.5">
-            <RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(post.author) ?? ''" :jumbo="false" /></RouterLink>
+            <PersonMenu :user="post.author"><RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(post.author) ?? ''" :jumbo="false" /></RouterLink></PersonMenu>
             <span v-if="outsider" class="text-sm text-ink/65"><EmojiText :text="post.author.organisation ?? ''" :jumbo="false" /></span>
           </p>
           <p class="flex items-center gap-1.5 text-sm text-ink/65">
@@ -127,14 +137,26 @@ function open(e: MouseEvent) {
         </i18n-t>
         <template v-else>{{ t('posts.replyingToHidden') }}</template>
       </p>
-      <h2 v-if="post.title" class="text-lg font-bold"><RichText :text="post.title" :mentions="post.mentions" /></h2>
+      <h2 v-if="post.title && !underVideo" class="text-lg font-bold"><RichText :text="post.title" :mentions="post.mentions" /></h2>
       <p v-if="post.body" class="break-words whitespace-pre-wrap"><RichText :text="post.body" :mentions="post.mentions" /></p>
-      <Attachments :items="post.attachments" />
+      <Attachments v-if="!underVideo" :items="post.attachments" />
     </div>
     <template #footer>
       <Button variant="ghost" size="sm" :aria-pressed="post.liked" :class="post.liked && 'text-red-fg'" @click="like">
         <Heart class="size-4" :fill="post.liked ? 'currentColor' : 'none'" aria-hidden="true" />
         {{ count(post.likes) }} <span class="sr-only">{{ t('posts.likes', post.likes) }}</span>
+      </Button>
+      <Button
+        v-if="reposts.canRepost(post) || post.reposts"
+        variant="ghost"
+        size="sm"
+        :disabled="!reposts.canRepost(post)"
+        :aria-pressed="reposts.canRepost(post) ? post.reposted : undefined"
+        :class="post.reposted && 'text-green-fg'"
+        @click.stop="reposts.toggle(post)"
+      >
+        <Repeat2 class="size-4" aria-hidden="true" />
+        {{ count(post.reposts) }} <span class="sr-only">{{ t('posts.reposts', post.reposts) }}. {{ post.reposted ? t('posts.undoRepost') : t('posts.repost') }}</span>
       </Button>
       <Button v-if="!standalone" variant="ghost" size="sm" :as="RouterLink" :to="`/posts/${post.id}`">
         <MessageCircle class="size-4" aria-hidden="true" />

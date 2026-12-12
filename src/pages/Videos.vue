@@ -2,11 +2,10 @@
 // Videos: everything you can see, newest first. Each opens on its own page,
 // with replies.
 import { loadMedia } from '../lib/dataSaver'
-import { MonitorPlay, Upload } from '@lucide/vue'
+import { MonitorPlay } from '@lucide/vue'
 import { AsyncState, Avatar, Card, PageHeader, RelativeTime, EmojiText } from '@thekestongroup/ui'
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import UploadVideo from '../components/UploadVideo.vue'
 import { api, type Post } from '../lib/api'
 import { avatarOf } from '../lib/session'
 import { displayName } from '../lib/nicknames'
@@ -17,7 +16,10 @@ const { t } = useI18n()
 const videos = ref<Post[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
-const uploading = ref(false)
+// In the Watch page (its tab): no title of its own. Uploading is the Watch
+// page's; it adds what you post with added().
+defineProps<{ embedded?: boolean }>()
+defineExpose({ added: (p: Post) => videos.value.unshift(p) })
 
 async function load() {
   loading.value = true
@@ -36,8 +38,8 @@ const length = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">
-    <PageHeader :title="t('titles.videos')" :toolbar="[{ label: t('videos.post'), icon: Upload, onSelect: () => (uploading = true) }]" />
+  <div :class="['mx-auto flex w-full max-w-6xl flex-col gap-6', !embedded && 'p-4 sm:p-6']">
+    <PageHeader v-if="!embedded" :title="t('titles.videos')" />
     <AsyncState
       :loading="loading"
       :error="error"
@@ -80,6 +82,5 @@ const length = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s
         </li>
       </ul>
     </AsyncState>
-    <UploadVideo v-model:open="uploading" kind="video" @posted="(p) => videos.unshift(p)" />
   </div>
 </template>

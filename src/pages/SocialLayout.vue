@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // Every signed-in page: the header, the sidebar (pages, and your servers),
 // and live updates for the chats and servers lists.
+import NicknameEditor from '../components/NicknameEditor.vue'
 import InstallApp from '../components/InstallApp.vue'
 import NotificationPrompt from '../components/NotificationPrompt.vue'
 import { installed, offerInstall } from '../lib/install'
-import { CircleAlert, WifiOff, CircleUserRound, Clapperboard, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
+import { CircleAlert, WifiOff, CircleUserRound, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
 import { AppShell, Button, Card, EmojiText, EmptyState, NotificationPane, Spinner, createNotifications, type AppLauncherApp, type NotificationInput, type Notifications, type SidebarSection } from '@thekestongroup/ui'
 import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -16,7 +17,7 @@ import { onLive } from '../lib/live'
 import { startPresence } from '../lib/presence'
 import { refreshProfile } from '../lib/profiles'
 import { startNotifications } from '../lib/notifications'
-import { chats, chatsLoaded, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
+import { chats, chatsLoaded, isMuted, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -46,6 +47,11 @@ function bellItem(n: SocialNotification): NotificationInput {
       break
     case 'reply':
       title = d.where ? t('notifications.words.repliedIn', { name: d.from, where: d.where }) : t('notifications.words.replied', { name: d.from })
+      break
+    case 'live':
+      // Your video (or Short) has finished processing: everyone can see it now.
+      title = d.attachment === 'short' ? t('notifications.words.shortLive') : t('notifications.words.videoLive')
+      description = d.text || t('notifications.words.tapToWatch')
       break
     default:
       title = t('notifications.words.reacted', { name: d.from, emoji: d.emoji ?? '' })
@@ -83,7 +89,8 @@ watch(
   },
 )
 
-const unread = computed(() => chats.value.reduce((n, c) => n + c.unread, 0))
+// Muted chats don't count.
+const unread = computed(() => chats.value.reduce((n, c) => n + (isMuted(c) ? 0 : c.unread), 0))
 
 // The number on the app's icon (home screen apps; notifications set it too
 // while the app's closed).
@@ -116,24 +123,26 @@ const mine = computed(() => !!me.value && active(`/directory/${me.value.user.id}
 const nav = computed<SidebarSection[]>(() => {
   const items: SidebarSection['items'] = [
     { label: t('titles.home'), icon: House, to: '/', active: active('/') || active('/posts', false) },
-    { label: t('titles.shorts'), icon: Clapperboard, to: '/shorts', active: active('/shorts') },
-    { label: t('titles.videos'), icon: MonitorPlay, to: '/videos', active: active('/videos') },
+    { label: t('titles.watch'), icon: MonitorPlay, to: '/watch', active: active('/watch') },
     { label: t('titles.messages'), icon: MessageCircle, to: '/messages', active: active('/messages', false), ...(unread.value ? { badge: unread.value, badgeColor: 'red' as const } : {}) },
     { label: t('titles.servers'), icon: MessagesSquare, to: '/servers', active: active('/servers') },
   ]
   // The directory is your organisation's people: personal accounts have none.
   if (!me.value?.organisation.personal) items.push({ label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) && !mine.value })
-  // Your own profile, like TikTok's: the account menu (top right) is the
-  // same in every Keston app; this is your page here.
-  if (me.value) items.push({ label: t('titles.profile'), icon: CircleUserRound, to: `/directory/${me.value.user.id}`, active: mine.value })
-  items.push({ label: t('titles.settings'), icon: Settings, to: '/settings', active: active('/settings') })
-  if (offerInstall && !installed.value) items.push({ label: t('install.useAsApp'), icon: Smartphone, onSelect: () => (installing.value = true) })
   const sections: SidebarSection[] = [{ items }]
   if (servers.value.length)
     sections.push({
       label: t('servers.yours'),
       items: servers.value.map((s) => ({ label: s.name, icon: Hash, to: `/servers/${s.id}`, active: active(`/servers/${s.id}`, false) })),
     })
+  // At the bottom: your own profile (like TikTok's; the account menu, top
+  // right, is the same in every Keston app), settings, and on a phone's
+  // browser (not the installed app) "Use as an app".
+  const bottom: SidebarSection['items'] = []
+  if (me.value) bottom.push({ label: t('titles.profile'), icon: CircleUserRound, to: `/directory/${me.value.user.id}`, active: mine.value })
+  bottom.push({ label: t('titles.settings'), icon: Settings, to: '/settings', active: active('/settings') })
+  if (offerInstall && !installed.value) bottom.push({ label: t('install.useAsApp'), icon: Smartphone, onSelect: () => (installing.value = true) })
+  sections.push({ items: bottom, bottom: true })
   return sections
 })
 
@@ -197,6 +206,9 @@ onMounted(async () => {
     mentionedIn: t('notifications.words.mentionedIn'),
     repliedIn: t('notifications.words.repliedIn'),
     reacted: t('notifications.words.reacted'),
+    videoLive: t('notifications.words.videoLive'),
+    shortLive: t('notifications.words.shortLive'),
+    tapToWatch: t('notifications.words.tapToWatch'),
     attachments: {
       picture: t('notifications.words.picture'),
       video: t('notifications.words.video'),
@@ -283,6 +295,7 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
       <NotificationPane :notifications="bell" />
     </template>
     <RouterView :key="route.params.id as string" />
+    <NicknameEditor />
   </AppShell>
   <InstallApp v-if="offerInstall" v-model:open="installing" />
   <NotificationPrompt v-if="me" @install="installing = true" />

@@ -14,6 +14,7 @@
     "post": "Post",
     "shorts": "Shorts",
     "videos": "Videos",
+    "watch": "Watch",
     "messages": "Messages",
     "servers": "Servers",
     "server": "Server",
@@ -25,6 +26,9 @@
     "settings": "Settings"
   },
   "people": {
+    "viewProfile": "View profile",
+    "copyHandle": "Copy username",
+    "handleCopied": "Username copied",
     "deleted": "Deleted account",
     "someone": "Someone",
     "personal": "Personal account",
@@ -70,17 +74,33 @@
     "add": "Add | Add 1 | Add {n}",
     "renameGroup": "Rename group",
     "groupName": "Group name",
-    "close": "Close chat",
-    "reopen": "Reopen chat",
-    "closed": "Closed chats",
-    "closedCount": "Closed chats ({count})",
+    "close": "Hide chat",
+    "reopen": "Show chat again",
+    "closed": "Hidden chats",
+    "closedCount": "Hidden chats ({count})",
     "more": "More",
     "backToChats": "Back to your chats",
-    "noClosed": "No closed chats",
-    "noClosedDescription": "Close a chat to take it off your list. It comes back when there’s a new message.",
+    "noClosed": "No hidden chats",
+    "noClosedDescription": "Hide a chat to take it off your list. It comes back when there’s a new message.",
     "couldntClose": "Couldn’t change that chat",
-    "allClosed": "No open chats",
-    "allClosedDescription": "Your closed chats are under ⋯ › Closed chats."
+    "allClosed": "No chats to show",
+    "allClosedDescription": "Your hidden chats are under ⋯ › Hidden chats.",
+    "markRead": "Mark as read",
+    "hiddenNote": "A hidden chat comes back to your list as soon as there’s a new message in it.",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "muted": "Muted",
+    "mutedUntil": "Muted until {time}",
+    "muteFor": {
+      "m15": "For 15 minutes",
+      "h1": "For 1 hour",
+      "h3": "For 3 hours",
+      "h8": "For 8 hours",
+      "h24": "For 24 hours",
+      "week": "For 1 week",
+      "forever": "Until I turn it back on"
+    },
+    "couldntMute": "Couldn’t change notifications for that chat"
   },
   "gifs": {
     "couldntFavourite": "Couldn't add it to your favourites",
@@ -180,6 +200,7 @@
     "couldntDelete": "Couldn't delete that",
     "delete": "Delete",
     "cancel": "Cancel",
+    "close": "Close",
     "save": "Save",
     "couldntSave": "Couldn't save"
   },
@@ -251,6 +272,20 @@
   },
   "posts": {
     "nothingYet": "Nothing here yet",
+    "comments": "Comments",
+    "firstComment": "Be the first to comment!",
+    "repost": "Repost",
+    "undoRepost": "Undo repost",
+    "reposts": "No reposts | 1 repost | {n} reposts",
+    "you": "You",
+    "repostedBy": {
+      "one": "{a} reposted",
+      "two": "{a} and {b} reposted",
+      "more": "{a}, {b} and others reposted"
+    },
+    "repostedTitle": "Reposted",
+    "repostedBody": "Your followers will see it in Following.",
+    "couldntRepost": "Couldn't repost that",
     "someonesPost": "{name}'s post",
     "yourReply": "Your reply",
     "replyPlaceholder": "Write a reply…",
@@ -289,15 +324,20 @@
     "discard": "Delete recording",
     "use": "Add to message"
   },
+  "watch": {
+    "which": "Videos or shorts"
+  },
   "videos": {
     "post": "Post a video",
     "none": "No videos yet",
-    "postFirst": "Post the first one."
+    "postFirst": "Post the first one.",
+    "more": "More videos"
   },
   "profile": {
     "couldntChat": "Couldn't start a chat",
-    "followers": "{n} follower | {n} followers",
-    "following": "{n} following",
+    "statFollowing": "Following",
+    "statFollowers": "Follower | Followers",
+    "statLikes": "Like | Likes",
     "isFollowing": "Following",
     "follow": "Follow",
     "message": "Message",
@@ -310,10 +350,23 @@
     "nicknameHelper": "Only you see it, in place of their name, in every Keston app.",
     "nicknameFor": "Nickname for {name}",
     "removeNickname": "Remove nickname",
+    "more": "More",
+    "more": "More",
     "couldntNickname": "Couldn't save the nickname",
     "theirName": "Their name: {name}"
   },
   "shorts": {
+    "back": "Back to videos",
+    "play": "Play",
+    "pause": "Pause",
+    "soundOn": "Turn the sound on",
+    "tapForSound": "Tap for sound",
+    "break": {
+      "title": "You've been on here a while",
+      "body": "Go on, take a break. Stretch, get a drink, look out of a window. The videos will still be here.",
+      "wait": "You can carry on in {n} second | You can carry on in {n} seconds",
+      "keepWatching": "Keep watching"
+    },
     "post": "Post a Short",
     "none": "No Shorts yet",
     "like": "Like ({n})",
@@ -358,21 +411,44 @@
     "couldntWithdraw": "Couldn't withdraw your request"
   },
   "upload": {
-    "shortTooLong": "Shorts can be up to 90 seconds. Post it as a video instead.",
-    "shortPosted": "Short posted",
-    "videoPosted": "Video posted",
-    "couldntPost": "Couldn't post that",
-    "shortDescription": "A short vertical video, up to 90 seconds.",
-    "videoDescription": "Videos can be up to 4 GB and an hour long. They upload in parts, so a dropped connection carries on where it stopped.",
+    "title": "Upload",
+    "steps": {
+      "which": "Video or Short",
+      "video": "Choose the video",
+      "details": "Details",
+      "post": "Post"
+    },
+    "which": "What are you uploading?",
+    "videoCard": "Video",
+    "videoLimits": "Any shape, up to an hour long and 4 GB. Has a title and a description.",
+    "shortCard": "Short",
+    "shortLimits": "Vertical, up to 90 seconds. Has a description.",
+    "shortTooLong": "Shorts can be up to 90 seconds. Go back and choose Video instead.",
+    "videoTooLong": "Videos can be up to an hour long.",
+    "chooseFirst": "Choose a video to carry on.",
     "chooseDifferent": "Choose a different video",
     "choose": "Choose a video",
     "uploading": "Uploading",
-    "title": "Title",
+    "progressCarryOn": "{percent}% uploaded. You can carry on while it uploads.",
+    "uploaded": "Uploaded.",
+    "titleLabel": "Title",
+    "titleNeeded": "Give your video a title.",
     "description": "Description",
-    "caption": "Caption",
+    "caption": "Description",
+    "descriptionHelp": "Type @ to mention someone and # for a hashtag.",
     "publicDescription": "Everyone on Keston Social can see it, not just your organisation.",
-    "progress": "{percent}% uploaded",
-    "processingNote": "Uploaded. We'll make smaller copies for slow connections; it plays as it is until then."
+    "stillUploading": "Still uploading ({percent}%). It'll post as soon as it's done.",
+    "waitUploading": "Finishing the upload",
+    "keepOpen": "{percent}% uploaded. Keep this open until it's done.",
+    "posting": "Posting",
+    "processingTitle": "Posted. We're getting it ready",
+    "processingBody": "We're making copies for every connection, which can take a while for a long video. You're free to close this window: you'll get a notification when it's live.",
+    "videoLive": "Your video is live",
+    "shortLive": "Your Short is live",
+    "couldntPost": "Couldn't post that",
+    "tryAgain": "Try again",
+    "back": "Previous",
+    "done": "Done"
   },
   "composer": {
     "couldntSend": "Couldn't send that",
@@ -533,8 +609,9 @@
     "notEmoji": "That isn't an emoji",
     "doubleTapSet": "Double-tap a message to react with {emoji}",
     "doubleTapFailed": "Couldn't change your double-tap reaction",
-    "doubleTapHint": "Hold an emoji to react with it when you double-tap a message.",
-    "doubleTapCurrent": "{emoji}, your double-tap reaction"
+    "doubleTapLine": "Double-tap a message to {emoji}",
+    "doubleTapEdit": "Edit",
+    "doubleTapEditLabel": "Change your double-tap reaction"
   },
   "pwa": {
     "updateReady": "A new version of Keston Social is ready",
@@ -567,7 +644,9 @@
   "presence": {
     "online": "Online",
     "away": "Away",
-    "lastSeen": "Last seen {time}"
+    "offline": "Offline",
+    "lastSeen": "Last seen {time}",
+    "showLabel": "{name}: when they were last on"
   },
   "receipts": {
     "sent": "Sent",
@@ -600,7 +679,10 @@
       "gif": "Sent a GIF",
       "replied": "{name} replied to you",
       "repliedIn": "{name} replied to you in {where}",
-      "reacted": "{name} reacted {emoji} to your message"
+      "reacted": "{name} reacted {emoji} to your message",
+      "videoLive": "Your video is live",
+      "shortLive": "Your Short is live",
+      "tapToWatch": "Tap to watch it."
     },
     "prompt": {
       "title": "Don’t miss out",

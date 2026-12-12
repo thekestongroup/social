@@ -24,8 +24,10 @@ export const router = createRouter({
       children: [
         { path: '', component: () => import('./pages/Home.vue'), meta: { title: 'titles.home' } },
         { path: 'posts/:id', component: () => import('./pages/PostPage.vue'), props: true, meta: { title: 'titles.post' } },
-        { path: 'shorts', component: () => import('./pages/Shorts.vue'), meta: { title: 'titles.shorts' } },
-        { path: 'videos', component: () => import('./pages/Videos.vue'), meta: { title: 'titles.videos' } },
+        // Videos and Shorts: one Watch page (Videos first), a tab each (the old addresses go to their tab).
+        { path: 'watch/:tab(shorts|videos)?', component: () => import('./pages/Watch.vue'), props: true, meta: { title: 'titles.watch' } },
+        { path: 'shorts', redirect: '/watch/shorts' },
+        { path: 'videos', redirect: '/watch/videos' },
         { path: 'messages/:id?', component: () => import('./pages/Messages.vue'), props: true, meta: { title: 'titles.messages', fill: true } },
         { path: 'servers', component: () => import('./pages/Servers.vue'), meta: { title: 'titles.servers' } },
         { path: 'servers/:id/:channel?', component: () => import('./pages/ServerPage.vue'), props: true, meta: { title: 'titles.server', fill: true } },

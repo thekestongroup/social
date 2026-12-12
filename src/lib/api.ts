@@ -141,7 +141,8 @@ export interface Message {
 /** Something on the bell: new messages in a chat, a mention, a reply, a reaction to your message. */
 export interface SocialNotification {
   id: string
-  kind: 'message' | 'mention' | 'reply' | 'reaction'
+  /** live: your video or Short has finished processing (data.attachment: video or short; data.text: its title). */
+  kind: 'message' | 'mention' | 'reply' | 'reaction' | 'live'
   tag: string
   /** What your devices were sent: who, where, the text, the emoji, where it goes. */
   data: { from: string; where?: string; text?: string; attachment?: string; emoji?: string; url: string; icon?: string }
@@ -172,6 +173,10 @@ export interface Chat {
   reads?: Read[]
   /** You closed it and nothing's been said since: under Closed chats. */
   closed?: boolean
+  /** Muted (no notifications) until then. */
+  mutedUntil?: string
+  /** Muted until it's unmuted. */
+  mutedForever?: boolean
 }
 
 export interface Channel {
@@ -221,6 +226,13 @@ export interface Post {
   likes: number
   liked: boolean
   replies: number
+  reposts: number
+  /** You've reposted it. */
+  reposted: boolean
+  /** You (first) and people you follow who reposted it, most recent first. */
+  repostedBy?: { id: string; name: string; handle?: string }[]
+  /** When it reached your feed (its time, or when it was reposted). */
+  feedAt?: string
   /** Who it @mentions. */
   mentions?: User[]
   /** Emoji reactions, as the viewer sees them. */
@@ -237,7 +249,8 @@ export interface Gif {
 
 export interface Person {
   user: User
-  follows: { followers: number; following: number; followed: boolean }
+  /** likes: on all their posts, videos and shorts. */
+  follows: { followers: number; following: number; followed: boolean; likes: number }
   canMessage: boolean
 }
 
@@ -415,6 +428,8 @@ export const api = {
   clearNotifications: () => call<void>('DELETE', '/notifications'),
   readChat: (id: string) => call<void>('POST', `/chats/${id}/read`),
   closeChat: (id: string, closed: boolean) => call<void>(closed ? 'POST' : 'DELETE', `/chats/${id}/close`),
+  /** minutes < 0: until it's unmuted; 0: unmute. */
+  muteChat: (id: string, minutes: number) => (minutes ? call<void>('PUT', `/chats/${id}/mute`, { minutes }) : call<void>('DELETE', `/chats/${id}/mute`)),
   chatTyping: (id: string) => call<void>('POST', `/chats/${id}/typing`),
   channelTyping: (id: string) => call<void>('POST', `/channels/${id}/typing`),
 
@@ -457,6 +472,8 @@ export const api = {
     call<Post>('POST', '/posts', body),
   post: (id: string) => call<{ post: Post; replies: Post[] }>('GET', `/posts/${id}`),
   deletePost: (id: string) => call<void>('DELETE', `/posts/${id}`),
+  repost: (id: string, on: boolean) =>
+    call<{ reposts: number; reposted: boolean; repostedBy: Post['repostedBy'] }>('PUT', `/posts/${id}/repost`, { on }),
   like: (id: string, on: boolean) => call<{ likes: number; liked: boolean }>('PUT', `/posts/${id}/like`, { on }),
 
   gifFavourites: () => call<Gif[]>('GET', '/gifs/favourites'),

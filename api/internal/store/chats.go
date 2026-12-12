@@ -24,7 +24,17 @@ type Chat struct {
 	Last *Message `json:"last,omitempty"`
 	// The viewer closed it, and nothing's been said since: under Closed chats.
 	Closed bool `json:"closed,omitempty"`
+	// The viewer muted it: until then, or (MutedForever) until they unmute it.
+	MutedUntil   *time.Time `json:"mutedUntil,omitempty"`
+	MutedForever bool       `json:"mutedForever,omitempty"`
 }
+
+// muted: chat_members me's mute, as (until, forever) columns.
+const mutedColumns = `CASE WHEN me.muted_until > now() AND me.muted_until <> 'infinity' THEN me.muted_until END,
+	coalesce(me.muted_until = 'infinity', false)`
+
+// notMuted: a chat_members row (me) that isn't muted now.
+const notMuted = `(me.muted_until IS NULL OR me.muted_until <= now())`
 
 // DirectChat is me and them's one-to-one chat, made the first time.
 func (s *Store) DirectChat(ctx context.Context, me, them string) (string, error) {
@@ -51,6 +61,33 @@ func (s *Store) CloseChat(ctx context.Context, chatID, userID string, closed boo
 		err = ErrNotFound
 	}
 	return err
+}
+
+// MuteChat mutes chatID for userID for a while (forever: until unmuted), or
+// unmutes it (for <= 0 and not forever).
+func (s *Store) MuteChat(ctx context.Context, chatID, userID string, for_ time.Duration, forever bool) error {
+	t, err := s.DB.Exec(ctx, `UPDATE chat_members SET muted_until = CASE
+			WHEN $3 THEN 'infinity'::timestamptz
+			WHEN $4 > 0 THEN now() + make_interval(secs => $4)
+		END
+		WHERE chat_id = $1 AND user_id = $2`, chatID, userID, forever, for_.Seconds())
+	if err == nil && t.RowsAffected() == 0 {
+		err = ErrNotFound
+	}
+	return err
+}
+
+// Unmuted: those of userIDs who haven't muted chatID: the ones to tell about it.
+func (s *Store) Unmuted(ctx context.Context, chatID string, userIDs []string) ([]string, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.DB.Query(ctx, `SELECT me.user_id::text FROM chat_members me
+		WHERE me.chat_id = $1 AND me.user_id = ANY($2::uuid[]) AND `+notMuted, chatID, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // CreateChat makes a chat of creator and others.
@@ -110,7 +147,7 @@ func (s *Store) UnreadCounts(ctx context.Context, userIDs []string) (map[string]
 	rows, err := s.DB.Query(ctx, `SELECT me.user_id::text, count(*) FROM chat_members me
 		JOIN messages m ON m.chat_id = me.chat_id AND m.created_at > me.read_at AND m.author_id <> me.user_id
 			AND m.deleted_at IS NULL
-		WHERE me.user_id = ANY($1::uuid[]) GROUP BY 1`, userIDs)
+		WHERE me.user_id = ANY($1::uuid[]) AND `+notMuted+` GROUP BY 1`, userIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +169,7 @@ func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 	rows, err := s.DB.Query(ctx, `SELECT c.id, c.name, c.is_group, c.active_at,
 			(SELECT count(*) FROM messages m WHERE m.chat_id = c.id AND m.created_at > me.read_at AND m.author_id <> $1
 				AND m.deleted_at IS NULL),
-			coalesce(me.closed_at >= c.active_at, false)
+			coalesce(me.closed_at >= c.active_at, false), `+mutedColumns+`
 		FROM chats c JOIN chat_members me ON me.chat_id = c.id AND me.user_id = $1
 		ORDER BY c.active_at DESC LIMIT 200`, userID)
 	if err != nil {
@@ -140,7 +177,7 @@ func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 	}
 	chats, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Chat, error) {
 		var c Chat
-		err := r.Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt, &c.Unread, &c.Closed)
+		err := r.Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt, &c.Unread, &c.Closed, &c.MutedUntil, &c.MutedForever)
 		return c, err
 	})
 	if err != nil {
@@ -156,9 +193,9 @@ func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 
 func (s *Store) Chat(ctx context.Context, chatID, userID string) (*Chat, error) {
 	var c Chat
-	err := s.DB.QueryRow(ctx, `SELECT c.id, c.name, c.is_group, c.active_at FROM chats c
+	err := s.DB.QueryRow(ctx, `SELECT c.id, c.name, c.is_group, c.active_at, `+mutedColumns+` FROM chats c
 		JOIN chat_members me ON me.chat_id = c.id AND me.user_id = $2 WHERE c.id = $1`, chatID, userID).
-		Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt)
+		Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt, &c.MutedUntil, &c.MutedForever)
 	if err != nil {
 		return nil, notFound(err)
 	}

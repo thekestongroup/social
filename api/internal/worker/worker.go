@@ -62,6 +62,9 @@ type Worker struct {
 	// x264's speed: "slow" by default (smaller than "veryfast" at the same
 	// quality, for about 4× the time).
 	Preset string
+	// Live, if set: a video's done (processed, or given up on and playing as
+	// uploaded), so whatever it's in is live. Tells its author.
+	Live func(ctx context.Context, mediaID string)
 }
 
 // New: a worker, if ffmpeg and ffprobe are installed.
@@ -181,11 +184,18 @@ func (w *Worker) process(ctx context.Context, m *store.Media) {
 		if err := w.Store.ProcessingFailed(context.WithoutCancel(ctx), m.ID); err != nil {
 			log.Error("worker: mark failed", "error", err)
 		}
+		// Given up on: it plays as it was uploaded, so it's live now.
+		if now, err := w.Store.Media(context.WithoutCancel(ctx), m.ID); err == nil && now.Status == "failed" && w.Live != nil {
+			w.Live(context.WithoutCancel(ctx), m.ID)
+		}
 		return
 	}
 	if err := w.Store.Processed(ctx, m.ID, res.Width, res.Height, float32(res.Duration), res.Size); err != nil {
 		log.Error("worker: mark processed", "error", err)
 		return
+	}
+	if w.Live != nil {
+		w.Live(context.WithoutCancel(ctx), m.ID)
 	}
 	if err := w.Files.Delete(ctx, m.ID); err != nil {
 		log.Warn("worker: remove original", "error", err)
