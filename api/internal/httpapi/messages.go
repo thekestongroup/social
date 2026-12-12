@@ -557,6 +557,35 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	writeJSON(w, http.StatusCreated, a.linkMessage(r.Context(), c.user.ID, m))
 }
 
+// PUT /api/chats/{id}/mute {minutes} (negative: until it's unmuted): no
+// notifications from it for a while; DELETE: unmute.
+func (a *API) muteChat(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Minutes int `json:"minutes"`
+	}
+	if r.Method == http.MethodPut {
+		if !readJSON(w, r, &body) {
+			return
+		}
+		if body.Minutes == 0 || body.Minutes > 60*24*366 {
+			invalid(w, "muteMinutes", "Choose how long to mute it for.")
+			return
+		}
+	}
+	err := a.st.MuteChat(r.Context(), id, c.user.ID, time.Duration(max(body.Minutes, 0))*time.Minute, body.Minutes < 0)
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	// Your other devices.
+	a.hub.Publish(r.Context(), live.Event{To: []string{c.user.ID}, Type: "chat", ChatID: id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // POST /api/chats/{id}/close: off your list (under Closed chats) until
 // there's a new message; DELETE: back on it.
 func (a *API) closeChat(w http.ResponseWriter, r *http.Request, c *caller) {

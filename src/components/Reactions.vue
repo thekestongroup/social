@@ -40,7 +40,16 @@ async function toggle(emoji: string) {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-1">
+  <!-- New ones pop in, and the others slide aside for them. -->
+  <TransitionGroup
+    tag="div"
+    class="relative flex flex-wrap items-center gap-1"
+    enter-active-class="transition-[scale,opacity] duration-200 ease-out motion-reduce:transition-none"
+    enter-from-class="scale-50 opacity-0"
+    leave-active-class="absolute transition-[scale,opacity] duration-150 ease-in motion-reduce:transition-none"
+    leave-to-class="scale-50 opacity-0"
+    move-class="transition-transform duration-200 ease-out motion-reduce:transition-none"
+  >
     <Button
       v-for="r in reactions"
       :key="r.emoji"
@@ -53,6 +62,6 @@ async function toggle(emoji: string) {
     >
       <span class="inline-flex items-center gap-1" aria-hidden="true"><Emoji :emoji="r.emoji" decorative class="size-4" />{{ r.count }}</span>
     </Button>
-    <ReactionPicker v-if="!noAdd" @pick="toggle" />
-  </div>
+    <ReactionPicker v-if="!noAdd" key="add" @pick="toggle" />
+  </TransitionGroup>
 </template>

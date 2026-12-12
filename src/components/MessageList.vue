@@ -8,9 +8,8 @@ import { RouterLink, useRoute } from 'vue-router'
 import { api, type Message, type Read, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
-import MessageSheet from './MessageSheet.vue'
 import ReactionPicker from './ReactionPicker.vue'
-import { doubleTapReaction, limitedTo, loadFavourites, quickReactions, used } from '../lib/reactions'
+import { doubleTapReaction, limitedTo, loadFavourites, quickReactions, setDoubleTapReaction, used } from '../lib/reactions'
 import { frequentEmoji, noteEmoji } from '../lib/emoji'
 import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
@@ -54,25 +53,6 @@ async function react(m: Message, emoji: string) {
 }
 const list = ref<HTMLElement>()
 
-// On a phone: press and hold a message for its drawer (MessageSheet).
-const sheetFor = ref<Message>()
-let hold: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | undefined
-function holdStart(m: Message, e: PointerEvent) {
-  if (e.pointerType !== 'touch' || editing.value === m.id) return
-  holdEnd()
-  hold = {
-    x: e.clientX,
-    y: e.clientY,
-    timer: setTimeout(() => {
-      hold = undefined
-      navigator.vibrate?.(10)
-      // The finger's still down as the drawer opens under it: nothing's
-      // selected (the phone would start selecting the text it's on).
-      window.getSelection()?.removeAllRanges()
-      sheetFor.value = m
-    }, 450),
-  }
-}
 // Double-tap a message (a phone): react with your double-tap reaction (set
 // by holding an emoji in the drawer). Already reacted with it: nothing.
 let lastTap: { id: string; at: number; x: number; y: number } | undefined
@@ -92,13 +72,6 @@ function tapped(m: Message, e: PointerEvent) {
   }
   lastTap = { id: m.id, at: now, x: e.clientX, y: e.clientY }
 }
-function holdMove(e: PointerEvent) {
-  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) holdEnd()
-}
-function holdEnd() {
-  if (hold) clearTimeout(hold.timer)
-  hold = undefined
-}
 async function copyText(m: Message) {
   try {
     await navigator.clipboard.writeText(m.body)
@@ -113,30 +86,36 @@ function quickReact(m: Message, emoji: string) {
   void react(m, emoji)
 }
 
-// ── Right-click a message (computer), like Discord: your most-used emoji,
-// any other emoji (the full picker, in the menu's place), then its actions.
-// One menu for the whole list; which message is where it was opened.
+// ── Right-click a message (computer), or press and hold it (phone: in a
+// drawer), like Discord: your reactions, any other emoji (the full picker,
+// in the menu's place), then its actions. One menu for the whole list;
+// which message is where it was opened. Holding an emoji in the drawer makes
+// it your double-tap reaction.
 const menuFor = ref<Message>()
 const menuOpen = ref(false)
-function openingMenu(e: MouseEvent) {
+function canOpenMenu(e: MouseEvent | PointerEvent) {
   const el = e.target as HTMLElement
   const li = el.closest<HTMLElement>('[data-message]')
   const m = li && props.messages.find((x) => x.id === li.dataset.message)
-  // Links, pictures, videos and the message being edited keep the browser's
-  // own menu (open in a new tab, copy, save…); so do gaps between messages.
-  const own = el.closest('a[href], img, video, audio, input, textarea, [contenteditable="true"]')
-  if (!m || m.deleted || editing.value === m.id || own || (e as PointerEvent).pointerType === 'touch') {
-    e.stopPropagation()
-    return
-  }
+  // Links, pictures, videos, players and the message being edited keep
+  // their own (the browser's menu: open in a new tab, copy, save…); so do
+  // gaps between messages.
+  const own = el.closest('a[href], img, video, audio, input, textarea, [contenteditable="true"], [role="slider"]')
+  if (!m || m.deleted || editing.value === m.id || own) return false
   menuFor.value = m
   void loadFavourites()
 }
 const menuQuick = computed<ContextMenuItem[]>(() => {
   const m = menuFor.value
   if (!m) return []
-  const emoji = (limitedTo.value ?? frequentEmoji.value).slice(0, 6)
-  const items: ContextMenuItem[] = emoji.map((e) => ({ label: t('reactions.reactWith', { emoji: e }), emoji: e, onSelect: () => quickReact(m, e) }))
+  const doubleTap = doubleTapReaction.value
+  const items: ContextMenuItem[] = quickReactions.value.slice(0, 6).map((e) => ({
+    label: e === doubleTap ? t('reactions.doubleTapCurrent', { emoji: e }) : t('reactions.reactWith', { emoji: e }),
+    emoji: e,
+    current: e === doubleTap,
+    onSelect: () => quickReact(m, e),
+    onHold: () => void setDoubleTapReaction(e, { saved: t('reactions.doubleTapSet', { emoji: e }), failed: t('reactions.doubleTapFailed') }),
+  }))
   if (!limitedTo.value) items.push({ label: t('reactions.other'), icon: Smile, opensPanel: true })
   return items
 })
@@ -346,8 +325,16 @@ function startsGroup(i: number) {
 </script>
 
 <template>
-  <div class="contents" @contextmenu.capture="openingMenu">
-  <ContextMenu v-model:open="menuOpen" as-child :quick="menuQuick" :quick-label="t('reactions.add')" :items="menuItems">
+  <ContextMenu
+    v-model:open="menuOpen"
+    as-child
+    :quick="menuQuick"
+    :quick-label="t('reactions.add')"
+    :quick-hint="limitedTo ? undefined : t('reactions.doubleTapHint')"
+    :items="menuItems"
+    :title="menuFor ? t('messages.from', { name: displayName(menuFor.author) }) : undefined"
+    :can-open="canOpenMenu"
+  >
   <ol ref="list" class="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-4 sm:px-4" :aria-label="t('titles.messages')" @scroll="scrolled">
     <li v-if="hasMore" class="flex justify-center pb-3">
       <Button size="sm" :status="loadingMore ? 'loading' : 'idle'" @click="emit('older')">{{ t('messages.older') }}</Button>
@@ -364,18 +351,13 @@ function startsGroup(i: number) {
         // Lit up (opened from a link or a reply's quote): fades in, holds, and
         // fades out again, so it's easy to spot.
         glow === m.id && 'transition-[background-color,box-shadow] duration-500 ease-out',
-        menuOpen && menuFor?.id === m.id && 'pointer-fine:bg-hover',
+        menuOpen && menuFor?.id === m.id && 'bg-hover',
         // touch-manipulation: a double tap reacts, not zooms.
         'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] touch-manipulation',
-        sheetFor?.id === m.id && 'bg-hover',
         startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5',
         lit === m.id && 'bg-focus/15 ring-2 ring-focus ring-inset',
       ]"
-      @pointerdown="holdStart(m, $event)"
-      @pointermove="holdMove"
-      @pointerup="(e: PointerEvent) => (holdEnd(), tapped(m, e))"
-      @pointercancel="holdEnd"
-      @contextmenu="(e: MouseEvent) => (e as PointerEvent).pointerType === 'touch' && e.preventDefault()"
+      @pointerup="(e: PointerEvent) => tapped(m, e)"
     >
       <div class="w-8 shrink-0">
         <RouterLink v-if="startsGroup(i) && m.author" :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
@@ -418,15 +400,29 @@ function startsGroup(i: number) {
           </button>
           <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" jumbo /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
           <Attachments :items="m.attachments" :message="m" :group="group || !!m.channelId" compact />
-          <Reactions
-            v-if="m.reactions?.length"
-            :ref="(el) => setReactions(m.id, el)"
-            :reactions="m.reactions"
-            :react="(emoji, on) => api.reactToMessage(m.id, emoji, on)"
-            no-add
-            class="mt-1"
-            @update:reactions="(r) => emit('changed', { ...m, reactions: r })"
-          />
+          <!-- The first reaction grows the message's space smoothly (and the
+               last shrinks it), so the messages below don't jump. -->
+          <Transition
+            enter-active-class="grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none [&>*]:overflow-hidden"
+            enter-from-class="grid-rows-[0fr] opacity-0"
+            enter-to-class="grid-rows-[1fr]"
+            leave-active-class="grid transition-[grid-template-rows,opacity] duration-150 ease-in motion-reduce:transition-none [&>*]:overflow-hidden"
+            leave-from-class="grid-rows-[1fr]"
+            leave-to-class="grid-rows-[0fr] opacity-0"
+          >
+            <div v-if="m.reactions?.length">
+              <div class="min-h-0">
+                <Reactions
+                  :ref="(el) => setReactions(m.id, el)"
+                  :reactions="m.reactions"
+                  :react="(emoji, on) => api.reactToMessage(m.id, emoji, on)"
+                  no-add
+                  class="pt-1"
+                  @update:reactions="(r) => emit('changed', { ...m, reactions: r })"
+                />
+              </div>
+            </div>
+          </Transition>
         </template>
       </div>
       <!-- On a computer: a bar of actions over the message's top corner while
@@ -462,18 +458,12 @@ function startsGroup(i: number) {
       </div>
     </li>
   </ol>
-    <template #panel="{ close }">
-      <EmojiPicker autofocus gutter="md" :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
+    <template #panel="{ close, drawer }">
+      <!-- In the phone drawer: the screen's width, tabs at the bottom, no keyboard straight away. -->
+      <EmojiPicker v-if="drawer" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
+      <EmojiPicker v-else autofocus gutter="md" :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
     </template>
   </ContextMenu>
-  </div>
-  <MessageSheet
-    :message="sheetFor"
-    :actions="sheetFor ? actions(sheetFor) : []"
-    @close="sheetFor = undefined"
-    @react="(e) => sheetFor && react(sheetFor, e)"
-    @copy-text="sheetFor && copyText(sheetFor)"
-  />
   <ConfirmDialog
     :open="!!deleting"
     :title="t('messages.deleteTitle')"

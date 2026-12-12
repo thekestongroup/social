@@ -37,6 +37,11 @@ export function avatarOf(u: { id: string; name: string; picture?: string; email?
   return { name: displayName(u), avatar: u.picture || undefined, email: u.email, organisation: u.personal ? undefined : u.organisation }
 }
 
+/** Muted now: no notifications from it, and its unread messages aren't counted. */
+export function isMuted(c: Chat): boolean {
+  return !!c.mutedForever || (!!c.mutedUntil && Date.parse(c.mutedUntil) > Date.now())
+}
+
 /** A chat's name: its own, or who's in it. */
 export function chatName(c: Chat): string {
   if (c.name) return c.name

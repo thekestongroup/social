@@ -115,7 +115,11 @@ func (a *API) notifyChat(ctx context.Context, c *caller, chatID string, m *store
 			n.Body = c.user.Name + ": " + n.Body
 		}
 	}
-	to := uniqueIDs(memberIDs, c.user.ID)
+	// Not those who've muted it.
+	to, err := a.st.Unmuted(ctx, chatID, uniqueIDs(memberIDs, c.user.ID))
+	if err != nil || len(to) == 0 {
+		return
+	}
 	a.record(ctx, to, n, c.user.ID, m.ID)
 	if a.push != nil {
 		a.push.SendUnread(chatID, m.CreatedAt, to, n)
@@ -190,6 +194,10 @@ func (a *API) notifyReaction(ctx context.Context, c *caller, m *store.Message, e
 	switch {
 	case m.ChatID != nil:
 		n.URL, n.Tag = "/messages/"+*m.ChatID, "chat-"+*m.ChatID
+		// Not if they've muted the chat.
+		if to, err := a.st.Unmuted(ctx, *m.ChatID, []string{m.Author.ID}); err != nil || len(to) == 0 {
+			return
+		}
 		if ch, err := a.st.Chat(ctx, *m.ChatID, m.Author.ID); err == nil && ch.IsGroup {
 			n.Where = ch.Name
 		}

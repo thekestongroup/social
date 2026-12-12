@@ -172,6 +172,10 @@ export interface Chat {
   reads?: Read[]
   /** You closed it and nothing's been said since: under Closed chats. */
   closed?: boolean
+  /** Muted (no notifications) until then. */
+  mutedUntil?: string
+  /** Muted until it's unmuted. */
+  mutedForever?: boolean
 }
 
 export interface Channel {
@@ -415,6 +419,8 @@ export const api = {
   clearNotifications: () => call<void>('DELETE', '/notifications'),
   readChat: (id: string) => call<void>('POST', `/chats/${id}/read`),
   closeChat: (id: string, closed: boolean) => call<void>(closed ? 'POST' : 'DELETE', `/chats/${id}/close`),
+  /** minutes < 0: until it's unmuted; 0: unmute. */
+  muteChat: (id: string, minutes: number) => (minutes ? call<void>('PUT', `/chats/${id}/mute`, { minutes }) : call<void>('DELETE', `/chats/${id}/mute`)),
   chatTyping: (id: string) => call<void>('POST', `/chats/${id}/typing`),
   channelTyping: (id: string) => call<void>('POST', `/channels/${id}/typing`),
 

@@ -10,8 +10,8 @@ const closedListShown = plainRef(false)
 // the right. New messages arrive live.
 import { useKeyboard } from '../lib/keyboard'
 import { current as newest } from '../lib/profiles'
-import { Archive, ArchiveRestore, ArrowLeft, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
-import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
+import { Eye, ArrowLeft, Bell, BellOff, CheckCheck, EyeOff, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
+import { Avatar, AvatarGroup, Button, ContextMenu, EmptyState, Input, Menu, type ContextMenuItem, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useSwipeBack } from '../lib/swipeBack'
@@ -25,10 +25,10 @@ import { watchPresence } from '../lib/presence'
 import { api, oldestFirst, type Attachment, type Chat, type Message, type User } from '../lib/api'
 import { onLive } from '../lib/live'
 import { useTyping } from '../lib/typing'
-import { avatarOf, chatName, chats, loadChats, me } from '../lib/session'
+import { avatarOf, chatName, chats, isMuted, loadChats, me } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const props = defineProps<{ id?: string }>()
 const router = useRouter()
@@ -198,43 +198,87 @@ async function rename() {
   await loadChats()
   renaming.value = false
 }
-async function leave() {
-  if (!props.id) return
-  await api.leaveChat(props.id)
+async function leave(c: Chat) {
+  await api.leaveChat(c.id)
   await loadChats()
-  void router.push('/messages')
+  if (c.id === props.id) void router.push('/messages')
 }
 // Closing a chat: off the list (under Closed chats) until there's a new
 // message in it, or you open it again.
 const showClosed = closedListShown
 const shown = computed(() => chats.value.filter((c) => !!c.closed === showClosed.value))
 const closedCount = computed(() => chats.value.filter((c) => c.closed).length)
-async function setClosed(closed: boolean) {
-  if (!props.id) return
+async function setClosed(c: Chat, closed: boolean) {
   try {
-    await api.closeChat(props.id, closed)
+    await api.closeChat(c.id, closed)
     await loadChats()
-    if (closed) void router.push('/messages')
-    else showClosed.value = false
+    if (closed && c.id === props.id) void router.push('/messages')
+    else if (!closed) showClosed.value = false
   } catch (e) {
     notify({ type: 'error', title: t('chats.couldntClose'), description: e instanceof Error ? e.message : String(e) })
   }
 }
 const listActions = computed(() => [
-  { label: closedCount.value ? t('chats.closedCount', { count: closedCount.value }) : t('chats.closed'), icon: Archive, onSelect: () => (showClosed.value = true) },
+  { label: closedCount.value ? t('chats.closedCount', { count: closedCount.value }) : t('chats.closed'), icon: EyeOff, onSelect: () => (showClosed.value = true) },
 ])
-const chatActions = computed(() => [
-  ...(chat.value?.isGroup
-    ? [
-        { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => (adding.value = true) },
-        { label: t('chats.rename'), icon: Pencil, onSelect: () => ((newName.value = chat.value?.name ?? ''), (renaming.value = true)) },
-      ]
-    : []),
-  chat.value?.closed
-    ? { label: t('chats.reopen'), icon: ArchiveRestore, onSelect: () => void setClosed(false) }
-    : { label: t('chats.close'), icon: Archive, onSelect: () => void setClosed(true) },
-  ...(chat.value?.isGroup ? [{ label: t('chats.leave'), icon: LogOut, onSelect: leave }] : []),
-])
+// Muting: no notifications from it for a while, or until it's unmuted.
+const muteChoices: [string, number][] = [['m15', 15], ['h1', 60], ['h3', 180], ['h8', 480], ['h24', 1440], ['week', 10080], ['forever', -1]]
+async function mute(c: Chat, minutes: number) {
+  try {
+    await api.muteChat(c.id, minutes)
+    await loadChats()
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntMute'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+const mutedLabel = (c: Chat) =>
+  c.mutedForever || !c.mutedUntil ? t('chats.muted') : t('chats.mutedUntil', { time: new Date(c.mutedUntil).toLocaleString(locale.value, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) })
+// A chat's actions: in its ⋯ menu, and on right-click or press and hold in
+// the list. Adding people and renaming happen in the chat, so they open it.
+async function inChat(c: Chat, then: () => void) {
+  if (c.id !== props.id) await router.push(`/messages/${c.id}`)
+  then()
+}
+function actionsFor(c: Chat | undefined): ContextMenuItem[] {
+  if (!c) return []
+  return [
+    ...(c.isGroup
+      ? [
+          { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => void inChat(c, () => (adding.value = true)) },
+          { label: t('chats.rename'), icon: Pencil, onSelect: () => void inChat(c, () => ((newName.value = c.name ?? ''), (renaming.value = true))) },
+        ]
+      : []),
+    isMuted(c)
+      ? { label: t('chats.unmute'), icon: Bell, onSelect: () => void mute(c, 0) }
+      : {
+          label: t('chats.mute'),
+          icon: BellOff,
+          children: muteChoices.map(([key, minutes]) => ({ label: t(`chats.muteFor.${key}`), onSelect: () => void mute(c, minutes) })),
+        },
+    c.closed
+      ? { label: t('chats.reopen'), icon: Eye, onSelect: () => void setClosed(c, false) }
+      : { label: t('chats.close'), icon: EyeOff, onSelect: () => void setClosed(c, true) },
+    ...(c.isGroup ? [{ label: t('chats.leave'), icon: LogOut, danger: true, onSelect: () => void leave(c) }] : []),
+  ]
+}
+const chatActions = computed(() => actionsFor(chat.value))
+// Right-click (or press and hold) a chat in the list: mark it read, then its actions.
+const menuChat = ref<Chat>()
+const menuOpen = ref(false)
+function canOpenChatMenu(e: MouseEvent | PointerEvent) {
+  const li = (e.target as HTMLElement).closest<HTMLElement>('[data-chat]')
+  const c = li && chats.value.find((x) => x.id === li.dataset.chat)
+  if (!c) return false
+  menuChat.value = c
+}
+const chatMenuItems = computed<ContextMenuItem[]>(() => {
+  const c = menuChat.value
+  if (!c) return []
+  return [
+    ...(c.unread ? [{ label: t('chats.markRead'), icon: CheckCheck, onSelect: () => void markRead(c.id).catch(() => undefined) }] : []),
+    ...actionsFor(c),
+  ]
+})
 const others = (c: Chat) => c.members.filter((m) => m.id !== me.value?.user.id)
 // Online dots for everyone you chat with one-to-one.
 watch(chats, (list) => watchPresence(list.filter((c) => !c.isGroup).map((c) => others(c)[0]?.id)), { immediate: true })
@@ -270,29 +314,42 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
           <Menu :items="listActions" :label="t('chats.more')" size="sm" />
         </template>
       </div>
-      <EmptyState v-if="showClosed && !shown.length" size="sm" :icon="Archive" :title="t('chats.noClosed')" :description="t('chats.noClosedDescription')" class="p-4" />
+      <p v-if="showClosed && shown.length" class="px-4 pb-2 text-xs text-ink/65">{{ t('chats.hiddenNote') }}</p>
+      <EmptyState v-if="showClosed && !shown.length" size="sm" :icon="EyeOff" :title="t('chats.noClosed')" :description="t('chats.noClosedDescription')" class="p-4" />
       <EmptyState v-else-if="!shown.length && closedCount" size="sm" :icon="MessagesSquare" :title="t('chats.allClosed')" :description="t('chats.allClosedDescription')" class="p-4" />
       <EmptyState v-else-if="!shown.length" size="sm" :icon="MessagesSquare" :title="t('chats.none')" :description="t('chats.noneDescription')" class="p-4" />
-      <ul v-else class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
-        <li v-for="c in shown" :key="c.id">
+      <ContextMenu
+        v-else
+        v-model:open="menuOpen"
+        as="ul"
+        :items="chatMenuItems"
+        :title="menuChat ? chatName(menuChat) : undefined"
+        :can-open="canOpenChatMenu"
+        :link-component="RouterLink"
+        class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
+      >
+        <li v-for="c in shown" :key="c.id" :data-chat="c.id">
           <RouterLink
             :to="`/messages/${c.id}`"
             :aria-current="c.id === id ? 'page' : undefined"
-            :class="['flex items-center gap-3 rounded-lg p-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', c.id === id && 'bg-hover']"
+            :class="['flex items-center gap-3 rounded-lg p-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', (c.id === id || (menuOpen && menuChat?.id === c.id)) && 'bg-hover']"
           >
             <AvatarGroup v-if="c.isGroup" :users="others(c).slice(0, 2).map(avatarOf)" size="sm" />
             <PresenceDot v-else :user-id="others(c)[0]?.id"><Avatar :user="avatarOf(others(c)[0])" size="md" decorative /></PresenceDot>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="flex items-baseline justify-between gap-2">
-                <span :class="['truncate text-sm', c.unread ? 'font-bold' : 'font-medium']"><EmojiText :text="chatName(c) ?? ''" :jumbo="false" /></span>
+                <span :class="['flex min-w-0 items-center gap-1 text-sm', c.unread && !isMuted(c) ? 'font-bold' : 'font-medium']">
+                  <span class="truncate"><EmojiText :text="chatName(c) ?? ''" :jumbo="false" /></span>
+                  <BellOff v-if="isMuted(c)" class="size-3.5 shrink-0 text-ink/55" :aria-label="mutedLabel(c)" />
+                </span>
                 <RelativeTime :date="c.activeAt" class="shrink-0 text-xs text-ink/65" />
               </span>
               <span :class="['truncate text-xs', c.unread ? 'text-ink' : 'text-ink/65']"><EmojiText :text="preview(c) ?? ''" :jumbo="false" /></span>
             </span>
-            <span v-if="c.unread" class="rounded-full bg-red-fg px-1.5 text-xs font-bold text-white">{{ c.unread }}<span class="sr-only"> {{ t('chats.unread') }}</span></span>
+            <span v-if="c.unread" :class="['rounded-full px-1.5 text-xs font-bold', isMuted(c) ? 'bg-ink/15 text-ink/75' : 'bg-red text-white']">{{ c.unread }}<span class="sr-only"> {{ t('chats.unread') }}</span></span>
           </RouterLink>
         </li>
-      </ul>
+      </ContextMenu>
     </aside>
 
     <!-- The open chat -->
@@ -316,6 +373,7 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
             <h2 class="truncate font-bold">
               <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="hover:underline"><EmojiText :text="chatName(chat) ?? ''" :jumbo="false" /></RouterLink>
               <template v-else><EmojiText :text="chatName(chat) ?? ''" :jumbo="false" /></template>
+              <BellOff v-if="isMuted(chat)" class="ml-1.5 inline size-3.5 align-baseline text-ink/55" :aria-label="mutedLabel(chat)" />
             </h2>
             <p v-if="chat.isGroup" class="text-xs text-ink/65">{{ t('chats.people', chat.members.length) }}</p>
             <PresenceText v-else :user-id="others(chat)[0]?.id" class="text-xs text-ink/65" />

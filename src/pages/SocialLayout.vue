@@ -83,7 +83,8 @@ watch(
   },
 )
 
-const unread = computed(() => chats.value.reduce((n, c) => n + c.unread, 0))
+// Muted chats don't count.
+const unread = computed(() => chats.value.reduce((n, c) => n + (isMuted(c) ? 0 : c.unread), 0))
 
 // The number on the app's icon (home screen apps; notifications set it too
 // while the app's closed).
