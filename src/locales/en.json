@@ -14,6 +14,7 @@
     "post": "Post",
     "shorts": "Shorts",
     "videos": "Videos",
+    "watch": "Watch",
     "messages": "Messages",
     "servers": "Servers",
     "server": "Server",
@@ -307,6 +308,9 @@
     "trimHint": "Drag the handles to trim the start and end.",
     "discard": "Delete recording",
     "use": "Add to message"
+  },
+  "watch": {
+    "which": "Shorts or videos"
   },
   "videos": {
     "post": "Post a video",

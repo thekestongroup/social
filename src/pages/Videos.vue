@@ -18,6 +18,10 @@ const videos = ref<Post[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const uploading = ref(false)
+// In the Watch page (its tab): no title or upload button of its own; the
+// Watch page's upload button calls upload().
+defineProps<{ embedded?: boolean }>()
+defineExpose({ upload: () => (uploading.value = true) })
 
 async function load() {
   loading.value = true
@@ -36,8 +40,8 @@ const length = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">
-    <PageHeader :title="t('titles.videos')" :toolbar="[{ label: t('videos.post'), icon: Upload, onSelect: () => (uploading = true) }]" />
+  <div :class="['mx-auto flex w-full max-w-6xl flex-col gap-6', !embedded && 'p-4 sm:p-6']">
+    <PageHeader v-if="!embedded" :title="t('titles.videos')" :toolbar="[{ label: t('videos.post'), icon: Upload, onSelect: () => (uploading = true) }]" />
     <AsyncState
       :loading="loading"
       :error="error"

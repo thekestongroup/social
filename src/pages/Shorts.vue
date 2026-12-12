@@ -18,6 +18,10 @@ const shorts = ref<Post[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const uploading = ref(false)
+// In the Watch page (its tab): no title or upload button of its own; the
+// Watch page's upload button calls upload().
+defineProps<{ embedded?: boolean }>()
+defineExpose({ upload: () => (uploading.value = true) })
 const list = ref<HTMLElement>()
 let observer: IntersectionObserver | undefined
 
@@ -66,8 +70,8 @@ async function posted(p: Post) {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-md flex-col gap-4 p-4 sm:p-6">
-    <PageHeader :title="t('titles.shorts')" :toolbar="[{ label: t('shorts.post'), icon: Upload, onSelect: () => (uploading = true) }]" />
+  <div :class="['mx-auto flex w-full max-w-md flex-col gap-4', !embedded && 'p-4 sm:p-6']">
+    <PageHeader v-if="!embedded" :title="t('titles.shorts')" :toolbar="[{ label: t('shorts.post'), icon: Upload, onSelect: () => (uploading = true) }]" />
     <AsyncState
       :loading="loading"
       :error="error"
@@ -78,7 +82,7 @@ async function posted(p: Post) {
       retryable
       @retry="load"
     >
-      <ol ref="list" class="flex h-[calc(100dvh-12rem)] snap-y snap-mandatory flex-col gap-4 overflow-y-auto" :aria-label="t('titles.shorts')">
+      <ol ref="list" class="flex snap-y snap-mandatory flex-col gap-4 overflow-y-auto" :class="embedded ? 'h-[calc(100dvh-15rem)]' : 'h-[calc(100dvh-12rem)]'" :aria-label="t('titles.shorts')">
         <li v-for="s in shorts" :key="s.id" class="relative aspect-9/16 h-full shrink-0 snap-start overflow-hidden rounded-xl bg-black">
           <VideoPlayer v-if="s.attachments[0]" :video="s.attachments[0]" loop controls :preload="loadMedia ? 'metadata' : 'none'" class="size-full object-contain" />
           <div class="pointer-events-none absolute inset-x-0 bottom-14 flex items-end gap-3 p-4 text-white">
