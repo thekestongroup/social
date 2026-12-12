@@ -17,7 +17,7 @@ import { onLive } from '../lib/live'
 import { startPresence } from '../lib/presence'
 import { refreshProfile } from '../lib/profiles'
 import { startNotifications } from '../lib/notifications'
-import { chats, chatsLoaded, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
+import { chats, chatsLoaded, isMuted, loadChats, loadMe, loadServers, me, servers } from '../lib/session'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()

@@ -227,7 +227,7 @@ const hearts = ref<{ key: number; id: string; x: number; y: number }[]>([])
 let tapTimer: ReturnType<typeof setTimeout> | undefined
 let lastTap = { id: '', at: 0 }
 function tap(s: Post, e: MouseEvent) {
-  if (!muted.value) unlockSound(videoOf(s))
+  if (!muted.value) unlockSound(videoOf(s) ?? undefined)
   const now = performance.now()
   clearTimeout(tapTimer)
   if (lastTap.id === s.id && now - lastTap.at < 300) {
