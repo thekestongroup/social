@@ -59,10 +59,10 @@ const placeholder = computed(() =>
         </template>
       </Composer>
     </Card>
-    <!-- Full width: sharing it, and on a phone the line runs edge to edge. -->
+    <!-- In the middle, each its own width; on a phone the line runs edge to edge. -->
     <Tabs
       v-model="tab"
-      block
+      centered
       bleed
       :label="t('home.whichPosts')"
       :tabs="[
