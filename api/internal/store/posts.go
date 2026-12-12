@@ -24,11 +24,13 @@ type Post struct {
 	// see that post.
 	ReplyingTo *ReplyingTo `json:"replyingTo,omitempty"`
 	CreatedAt  time.Time   `json:"createdAt"`
+	EditedAt   *time.Time  `json:"editedAt,omitempty"`
 	Likes      int         `json:"likes"`
 	Liked      bool        `json:"liked"`
 	Replies    int         `json:"replies"`
 	Reposts    int         `json:"reposts"`
 	Reposted   bool        `json:"reposted"`
+	Bookmarked bool        `json:"bookmarked"`
 	// RepostedBy: the viewer (first) and people they follow who reposted
 	// it, most recent first (a few), for "Bob reposted".
 	RepostedBy []ReplyingTo `json:"repostedBy"`
@@ -61,7 +63,9 @@ type Viewer struct {
 // its author sees it (they're told when it's live).
 const visible = `p.deleted_at IS NULL AND (p.organisation_id = $2 OR (p.public AND $3))
 	AND (p.author_id = $1 OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.attachments) pa
-		JOIN media pm ON pm.id::text = pa->>'mediaId' WHERE pm.status = 'processing'))`
+		JOIN media pm ON pm.id::text = pa->>'mediaId' WHERE pm.status = 'processing'))
+	AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+		WHERE (ub.blocker_id = $1 AND ub.blocked_id = p.author_id) OR (ub.blocker_id = p.author_id AND ub.blocked_id = $1))`
 
 // LivePost: a post whose video has just finished processing, for telling
 // its author it's live.
@@ -87,7 +91,7 @@ const followed = `(SELECT followee_id FROM follows WHERE follower_id = $1)`
 
 // postCols: a post's columns, with feedAt (when it reached the viewer).
 func postCols(feedAt string) string {
-	return `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at, p.mentions::text[],
+	return `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at, p.edited_at, p.mentions::text[],
 	(SELECT count(*) FROM post_likes l WHERE l.post_id = p.id),
 	EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
 	(SELECT count(*) FROM posts r WHERE r.reply_to = p.id AND r.deleted_at IS NULL),
@@ -97,6 +101,7 @@ func postCols(feedAt string) string {
 		FROM (SELECT ru.id, ru.name, ru.handle FROM post_reposts rp JOIN users ru ON ru.id = rp.user_id
 			WHERE rp.post_id = p.id AND (rp.user_id = $1 OR rp.user_id IN ` + followed + `)
 			ORDER BY rp.user_id = $1 DESC, rp.created_at DESC LIMIT 3) x),
+	EXISTS (SELECT 1 FROM post_bookmarks b WHERE b.post_id = p.id AND b.user_id = $1),
 	` + feedAt + `,` + postColumnsRest
 }
 
@@ -115,8 +120,8 @@ func scanPosts(rows pgx.Rows, err error) ([]Post, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Post, error) {
 		var p Post
 		var replyingTo, repostedBy []byte
-		err := r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.Attachments, &p.Public, &p.ReplyTo, &p.CreatedAt, &p.MentionIDs,
-			&p.Likes, &p.Liked, &p.Replies, &p.Reposts, &p.Reposted, &repostedBy, &p.FeedAt, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Handle, &p.Author.Picture,
+		err := r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.Attachments, &p.Public, &p.ReplyTo, &p.CreatedAt, &p.EditedAt, &p.MentionIDs,
+			&p.Likes, &p.Liked, &p.Replies, &p.Reposts, &p.Reposted, &repostedBy, &p.Bookmarked, &p.FeedAt, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Handle, &p.Author.Picture,
 			&p.Author.Organisation, &p.Author.Personal, &replyingTo)
 		if err == nil {
 			err = json.Unmarshal(repostedBy, &p.RepostedBy)
@@ -234,6 +239,34 @@ func (s *Store) DeletePost(ctx context.Context, id string) error {
 	return err
 }
 
+// EditPost updates a post's title, body, mentions, and hashtags, setting
+// edited_at to now.
+func (s *Store) EditPost(ctx context.Context, id, title, body string, mentions, tags []string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE posts SET title = $2, body = $3, mentions = $4::uuid[], edited_at = now()
+		WHERE id = $1 AND deleted_at IS NULL`, id, title, body, nonNil(mentions))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM post_tags WHERE post_id = $1`, id); err != nil {
+		return err
+	}
+	if len(tags) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO post_tags (post_id, tag) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
+			id, tags); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // Repost: userID shares (or stops sharing) postID with their followers.
 func (s *Store) Repost(ctx context.Context, postID, userID string, on bool) error {
 	var err error
@@ -255,4 +288,26 @@ func (s *Store) Like(ctx context.Context, postID, userID string, on bool) error 
 		_, err = s.DB.Exec(ctx, `DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2`, postID, userID)
 	}
 	return err
+}
+
+// Bookmark saves or removes postID in userID's bookmarks.
+func (s *Store) Bookmark(ctx context.Context, postID, userID string, on bool) error {
+	var err error
+	if on {
+		_, err = s.DB.Exec(ctx, `INSERT INTO post_bookmarks (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+			postID, userID)
+	} else {
+		_, err = s.DB.Exec(ctx, `DELETE FROM post_bookmarks WHERE post_id = $1 AND user_id = $2`, postID, userID)
+	}
+	return err
+}
+
+// BookmarkedPosts lists posts the viewer has bookmarked, most recently bookmarked first.
+func (s *Store) BookmarkedPosts(ctx context.Context, v Viewer, before *time.Time, limit int) ([]Post, error) {
+	return scanPosts(s.DB.Query(ctx, `SELECT `+postCols("b.created_at")+` FROM posts p
+		JOIN post_bookmarks b ON b.post_id = p.id AND b.user_id = $1
+		JOIN users u ON u.id = p.author_id JOIN organisations o ON o.id = u.organisation_id
+		WHERE `+visible+` AND ($4::timestamptz IS NULL OR b.created_at < $4)
+		ORDER BY b.created_at DESC LIMIT $5`,
+		v.UserID, v.OrganisationID, v.Public, before, limit))
 }

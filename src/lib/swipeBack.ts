@@ -22,6 +22,14 @@ export function useSwipeBack(el: Ref<HTMLElement | undefined>, list: string) {
   const fromList = back === list || back.startsWith(`${list}?`)
   const slidIn = fromList && phone() && !reducedMotion()
 
+  let leaveTimer: ReturnType<typeof setTimeout> | undefined
+  let springTimer: ReturnType<typeof setTimeout> | undefined
+  function clearTimers() {
+    clearTimeout(leaveTimer)
+    clearTimeout(springTimer)
+    leaveTimer = undefined
+    springTimer = undefined
+  }
   function leave() {
     if (fromList) router.back()
     else void router.push(list)
@@ -30,9 +38,10 @@ export function useSwipeBack(el: Ref<HTMLElement | undefined>, list: string) {
   function slideOff() {
     const w = el.value?.clientWidth ?? window.innerWidth
     if (!phone() || reducedMotion()) return leave()
+    clearTimers()
     settling.value = true
     dx.value = w
-    setTimeout(leave, 200)
+    leaveTimer = setTimeout(leave, 200)
   }
 
   let touch: { x: number; y: number; t: number; v: number; lastX: number; lastT: number; decided?: 'swipe' | 'other' } | undefined
@@ -74,9 +83,10 @@ export function useSwipeBack(el: Ref<HTMLElement | undefined>, list: string) {
     const w = el.value?.clientWidth ?? window.innerWidth
     // Far enough, or flicked: off it goes. Otherwise it springs back.
     if (dx.value > w * 0.35 || d.v > 0.5) return slideOff()
+    clearTimers()
     settling.value = true
     dx.value = 0
-    setTimeout(() => {
+    springTimer = setTimeout(() => {
       settling.value = false
       dx.value = undefined
     }, 200)
@@ -94,6 +104,7 @@ export function useSwipeBack(el: Ref<HTMLElement | undefined>, list: string) {
     now.addEventListener('touchcancel', end)
   })
   onBeforeUnmount(() => {
+    clearTimers()
     el.value?.removeEventListener('touchstart', start)
     el.value?.removeEventListener('touchmove', move)
     el.value?.removeEventListener('touchend', end)

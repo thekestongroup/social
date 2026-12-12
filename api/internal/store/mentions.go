@@ -69,7 +69,15 @@ const mutual = `EXISTS (SELECT 1 FROM follows f1 JOIN follows f2 ON f2.follower_
 // (Settings → Privacy); someone in an organisation can be mentioned by
 // anyone who can see them (their organisation decides that).
 func (s *Store) MayMention(ctx context.Context, from, to *User) (bool, error) {
-	if from.ID == to.ID || !to.Personal {
+	if from.ID == to.ID {
+		return true, nil
+	}
+	if blocked, err := s.BlockedBetween(ctx, from.ID, to.ID); err != nil {
+		return false, err
+	} else if blocked {
+		return false, nil
+	}
+	if !to.Personal {
 		return true, nil
 	}
 	var ok bool

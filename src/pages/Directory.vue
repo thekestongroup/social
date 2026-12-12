@@ -49,7 +49,7 @@ const description = () =>
 <template>
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
     <PageHeader :title="t('titles.directory')" :description="description()" />
-    <Input v-model="query" :label="t('directory.search')" hide-label :placeholder="t('directory.searchPlaceholder')" autocomplete="off">
+    <Input v-model="query" :label="t('directory.search')" hide-label :placeholder="t('directory.searchPlaceholder')" autocomplete="off" @input="query = ($event.target as HTMLInputElement).value">
       <template #leading><Search /></template>
     </Input>
     <AsyncState :loading="loading" :error="error" :empty="!people.length" :empty-title="t('directory.noOne')" :empty-icon="Users" retryable @retry="search">

@@ -141,6 +141,49 @@ func (s *Store) AbandonedUploads(ctx context.Context) (map[string]int, error) {
 	return out, rows.Err()
 }
 
+// OrphanedMedia removes and returns up to limit finished media records older
+// than 24 hours that are no longer referenced by any non-deleted post, message,
+// or group chat icon.
+func (s *Store) OrphanedMedia(ctx context.Context, limit int) ([]Media, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.DB.Query(ctx, `DELETE FROM media m
+		WHERE m.id IN (
+			SELECT m2.id FROM media m2
+			WHERE m2.status <> 'uploading'
+			  AND m2.created_at < now() - interval '24 hours'
+			  AND NOT EXISTS (
+				  SELECT 1 FROM posts p, jsonb_array_elements(p.attachments) a
+				  WHERE p.deleted_at IS NULL AND a->>'mediaId' = m2.id::text
+			  )
+			  AND NOT EXISTS (
+				  SELECT 1 FROM messages msg, jsonb_array_elements(msg.attachments) a
+				  WHERE msg.deleted_at IS NULL AND a->>'mediaId' = m2.id::text
+			  )
+			  AND NOT EXISTS (
+				  SELECT 1 FROM chats c WHERE c.icon_media_id = m2.id
+			  )
+			ORDER BY m2.created_at ASC
+			LIMIT $1
+			FOR UPDATE SKIP LOCKED
+		)
+		RETURNING `+mediaColumns, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Media
+	for rows.Next() {
+		var m Media
+		if err := scanMedia(rows, &m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // ── Processing ──────────────────────────────────────────────────────────
 
 // MaxAttempts: processing a file is tried this many times, then given up.

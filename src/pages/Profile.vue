@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Someone's profile: who they are, following them, messaging them, and
 // their posts.
-import { AtSign, Mail, MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
+import { AtSign, Ban, Mail, MessageCircle, Pencil, ShieldOff, UserCheck, UserPlus } from '@lucide/vue'
 import { AsyncState, Avatar, Button, Menu, Popover, Tabs, useNotifications, EmojiText, type MenuItem } from '@thekestongroup/ui'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PostFeed from '../components/PostFeed.vue'
 import PresenceDot from '../components/PresenceDot.vue'
@@ -37,7 +37,46 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+function onBlockedEvent(e: Event) {
+  const detail = (e as CustomEvent<{ id: string; blocked: boolean }>).detail
+  if (detail?.id === props.id && person.value) {
+    person.value.blocked = detail.blocked
+    if (detail.blocked) {
+      person.value.follows.followed = false
+      person.value.canMessage = false
+    } else {
+      void load()
+    }
+  }
+}
+onMounted(() => {
+  void load()
+  window.addEventListener('social:blocked', onBlockedEvent)
+})
+onUnmounted(() => {
+  window.removeEventListener('social:blocked', onBlockedEvent)
+})
+
+const blocking = ref(false)
+async function toggleBlock(on: boolean) {
+  if (!person.value || blocking.value) return
+  blocking.value = true
+  try {
+    await api.block(props.id, on)
+    await load()
+    notify({
+      type: 'success',
+      title: on
+        ? t('people.blockedToast', { name: displayName(person.value.user) ?? person.value.user.name })
+        : t('people.unblockedToast', { name: displayName(person.value.user) ?? person.value.user.name }),
+      compact: true,
+    })
+  } catch (e) {
+    notify({ type: 'error', title: t('people.couldntBlock'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    blocking.value = false
+  }
+}
 
 async function follow() {
   if (!person.value) return
@@ -52,6 +91,11 @@ const more = computed<MenuItem[]>(() => {
   if (!u || isMe.value) return []
   const list: MenuItem[] = [{ label: nickname.value ? t('profile.changeNickname') : t('profile.setNickname'), icon: Pencil, onSelect: () => nameSomeone(u) }]
   if (u.handle) list.push({ label: t('people.copyHandle'), icon: AtSign, onSelect: () => void copyHandle(u.handle!) })
+  list.push(
+    person.value?.blocked
+      ? { label: t('people.unblock'), icon: ShieldOff, onSelect: () => void toggleBlock(false) }
+      : { label: t('people.block'), icon: Ban, onSelect: () => void toggleBlock(true) },
+  )
   return list
 })
 async function copyHandle(handle: string) {
@@ -124,7 +168,17 @@ const stats = computed(() => {
             <template v-if="nickname && person.user.email"> · </template>
             <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
           </p>
-          <div v-if="!isMe" class="flex gap-2">
+          <div v-if="!isMe && person.blocked" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+            <div>
+              <p class="text-sm font-medium">{{ t('profile.blockedNotice') }}</p>
+              <p class="text-xs text-ink/65">{{ t('profile.blockedDescription') }}</p>
+            </div>
+            <Button variant="basic" size="sm" :disabled="blocking" @click="toggleBlock(false)">
+              <ShieldOff class="size-4" aria-hidden="true" />
+              {{ t('people.unblock') }}
+            </Button>
+          </div>
+          <div v-else-if="!isMe" class="flex gap-2">
             <Button :variant="person.follows.followed ? 'basic' : 'primary'" class="flex-1 sm:flex-none" @click="follow">
               <component :is="person.follows.followed ? UserCheck : UserPlus" class="size-4" aria-hidden="true" />
               {{ person.follows.followed ? t('profile.isFollowing') : t('profile.follow') }}
@@ -132,18 +186,20 @@ const stats = computed(() => {
             <Button v-if="person.canMessage" class="flex-1 sm:flex-none" @click="message"><MessageCircle class="size-4" aria-hidden="true" /> {{ t('profile.message') }}</Button>
           </div>
         </div>
-        <Tabs
-          v-model="tab"
-          block
-          bleed
-          :label="t('profile.theirPosts')"
-          :tabs="[
-            { value: 'post', label: t('profile.posts') },
-            { value: 'video', label: t('titles.videos') },
-            { value: 'short', label: t('titles.shorts') },
-          ]"
-        />
-        <PostFeed :kind="tab" :author="id" :empty-title="isMe ? t('profile.youHaventPosted') : t('posts.nothingYet')" />
+        <template v-if="!person.blocked">
+          <Tabs
+            v-model="tab"
+            block
+            bleed
+            :label="t('profile.theirPosts')"
+            :tabs="[
+              { value: 'post', label: t('profile.posts') },
+              { value: 'video', label: t('titles.videos') },
+              { value: 'short', label: t('titles.shorts') },
+            ]"
+          />
+          <PostFeed :kind="tab" :author="id" :empty-title="isMe ? t('profile.youHaventPosted') : t('posts.nothingYet')" />
+        </template>
       </template>
     </AsyncState>
   </div>

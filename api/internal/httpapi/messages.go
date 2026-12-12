@@ -342,12 +342,19 @@ func (a *API) chats(w http.ResponseWriter, r *http.Request, c *caller) {
 	}
 	a.withLinks(r.Context(), lists...)
 	for i := range list {
+		a.signChatIcon(&list[i])
 		if list[i].Reads, err = a.st.ChatReads(r.Context(), list[i].ID, c.user); err != nil {
 			serverError(w, r, err)
 			return
 		}
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+func (a *API) signChatIcon(ch *store.Chat) {
+	if ch.IconMediaID != nil && *ch.IconMediaID != "" {
+		ch.Icon = a.signer.URL(*ch.IconMediaID)
+	}
 }
 
 // contactable: everyone in ids exists and the caller may chat with them.
@@ -358,6 +365,11 @@ func (a *API) contactable(r *http.Request, c *caller, ids []string) error {
 			return err
 		}
 		if !store.CanContact(c.user, u) {
+			return store.ErrForbidden
+		}
+		if blocked, err := a.st.BlockedBetween(r.Context(), c.user.ID, id); err != nil {
+			return err
+		} else if blocked {
 			return store.ErrForbidden
 		}
 	}
@@ -423,6 +435,7 @@ func (a *API) writeChat(w http.ResponseWriter, r *http.Request, c *caller, id st
 		storeError(w, r, err)
 		return
 	}
+	a.signChatIcon(ch)
 	if ch.Last != nil {
 		a.withLinks(r.Context(), &ch.Last.Attachments)
 	}
@@ -448,18 +461,68 @@ func (a *API) inChat(w http.ResponseWriter, r *http.Request, c *caller) (string,
 	return id, true
 }
 
-func (a *API) renameChat(w http.ResponseWriter, r *http.Request, c *caller) {
+func (a *API) chatAdmin(w http.ResponseWriter, r *http.Request, c *caller) (string, *store.Chat, bool) {
 	id, ok := a.inChat(w, r, c)
+	if !ok {
+		return "", nil, false
+	}
+	ch, err := a.st.Chat(r.Context(), id, c.user.ID)
+	if err != nil {
+		storeError(w, r, err)
+		return "", nil, false
+	}
+	if !ch.IsGroup {
+		invalid(w, "startGroup", "Start a group to chat with more people.")
+		return "", nil, false
+	}
+	if ch.MyRole != "admin" {
+		forbidden(w, "chatAdminsOnly", "Only the group's admins can do that.")
+		return "", nil, false
+	}
+	return id, ch, true
+}
+
+func (a *API) updateChat(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, _, ok := a.chatAdmin(w, r, c)
 	if !ok {
 		return
 	}
 	var in struct {
-		Name string `json:"name"`
+		Name        *string `json:"name"`
+		IconMediaID *string `json:"iconMediaId"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if err := a.st.RenameChat(r.Context(), id, truncate(strings.TrimSpace(in.Name), 100)); err != nil {
+	var name *string
+	if in.Name != nil {
+		v := truncate(strings.TrimSpace(*in.Name), 100)
+		name = &v
+	}
+	var clearIcon bool
+	var iconID *string
+	if in.IconMediaID != nil {
+		if *in.IconMediaID == "" {
+			clearIcon = true
+		} else {
+			files, err := a.st.MediaByID(r.Context(), []string{*in.IconMediaID})
+			if err != nil {
+				serverError(w, r, err)
+				return
+			}
+			m := files[*in.IconMediaID]
+			if m == nil || m.OwnerID != c.user.ID {
+				invalid(w, "notYourFile", "One of the files isn't one you uploaded.")
+				return
+			}
+			if m.Kind != "image" {
+				invalid(w, "attachmentType", "A group icon must be a picture.")
+				return
+			}
+			iconID = &m.ID
+		}
+	}
+	if err := a.st.UpdateChat(r.Context(), id, name, clearIcon, iconID); err != nil {
 		serverError(w, r, err)
 		return
 	}
@@ -474,17 +537,8 @@ func (a *API) publishChat(ctx context.Context, id string) {
 }
 
 func (a *API) addChatMembers(w http.ResponseWriter, r *http.Request, c *caller) {
-	id, ok := a.inChat(w, r, c)
+	id, ch, ok := a.chatAdmin(w, r, c)
 	if !ok {
-		return
-	}
-	ch, err := a.st.Chat(r.Context(), id, c.user.ID)
-	if err != nil {
-		storeError(w, r, err)
-		return
-	}
-	if !ch.IsGroup {
-		invalid(w, "startGroup", "Start a group to chat with more people.")
 		return
 	}
 	var in struct {
@@ -504,6 +558,54 @@ func (a *API) addChatMembers(w http.ResponseWriter, r *http.Request, c *caller) 
 	}
 	if err := a.st.AddChatMembers(r.Context(), id, ids); err != nil {
 		serverError(w, r, err)
+		return
+	}
+	a.publishChat(r.Context(), id)
+	a.writeChat(w, r, c, id, http.StatusOK)
+}
+
+func (a *API) removeChatMember(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, _, ok := a.chatAdmin(w, r, c)
+	if !ok {
+		return
+	}
+	target := r.PathValue("user")
+	if target == c.user.ID {
+		invalid(w, "badRequest", "Use Leave group to leave the group yourself.")
+		return
+	}
+	if err := a.st.RemoveChatMember(r.Context(), id, target); err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if ids, err := a.st.ChatMemberIDs(r.Context(), id); err == nil {
+		a.hub.Publish(r.Context(), live.Event{To: append(ids, target), Type: "chat", ChatID: id})
+	}
+	a.writeChat(w, r, c, id, http.StatusOK)
+}
+
+func (a *API) setChatRole(w http.ResponseWriter, r *http.Request, c *caller) {
+	id, _, ok := a.chatAdmin(w, r, c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Role string `json:"role"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Role != "admin" && in.Role != "member" {
+		invalid(w, "chooseRole", "Choose admin or member.")
+		return
+	}
+	err := a.st.SetChatRole(r.Context(), id, r.PathValue("user"), in.Role)
+	if errors.Is(err, store.ErrLastAdmin) {
+		invalid(w, "lastChatAdmin", "A group needs at least one admin.")
+		return
+	}
+	if err != nil {
+		storeError(w, r, err)
 		return
 	}
 	a.publishChat(r.Context(), id)
@@ -540,6 +642,17 @@ func (a *API) sendChatMessage(w http.ResponseWriter, r *http.Request, c *caller)
 	id, ok := a.inChat(w, r, c)
 	if !ok {
 		return
+	}
+	if ch, err := a.st.Chat(r.Context(), id, c.user.ID); err == nil && !ch.IsGroup {
+		for _, member := range ch.Members {
+			if member.ID == c.user.ID {
+				continue
+			}
+			if blocked, err := a.st.BlockedBetween(r.Context(), c.user.ID, member.ID); err == nil && blocked {
+				forbidden(w, "blockedChat", "You can't message each other while one of you is blocked.")
+				return
+			}
+		}
 	}
 	body, att, replyTo, ok := a.readMessage(w, r, c)
 	if !ok {

@@ -134,13 +134,31 @@ func (w *Worker) sweep(ctx context.Context) {
 	gone, err := w.Store.AbandonedUploads(ctx)
 	if err != nil {
 		slog.Error("worker: abandoned uploads", "error", err)
+	} else {
+		for id, n := range gone {
+			_ = w.Files.DropParts(ctx, id, n)
+		}
+		if len(gone) > 0 {
+			slog.Info("worker: removed abandoned uploads", "count", len(gone))
+		}
+	}
+
+	orphans, err := w.Store.OrphanedMedia(ctx, 200)
+	if err != nil {
+		slog.Error("worker: orphaned media", "error", err)
 		return
 	}
-	for id, n := range gone {
-		_ = w.Files.DropParts(ctx, id, n)
+	for _, m := range orphans {
+		_ = w.Files.Delete(ctx, m.ID)
+		if m.Poster {
+			_ = w.Files.Delete(ctx, m.ID+"/poster.jpg")
+		}
+		for _, width := range media.Widths {
+			_ = w.Files.Delete(ctx, fmt.Sprintf("%s/w%d.webp", m.ID, width))
+		}
 	}
-	if len(gone) > 0 {
-		slog.Info("worker: removed abandoned uploads", "count", len(gone))
+	if len(orphans) > 0 {
+		slog.Info("worker: removed orphaned media", "count", len(orphans))
 	}
 }
 

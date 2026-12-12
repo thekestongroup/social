@@ -149,6 +149,7 @@ export interface SocialNotification {
   /** New messages: how many since you last looked. */
   count: number
   createdAt: string
+  editedAt?: string
   readAt?: string
 }
 
@@ -161,12 +162,16 @@ export interface Listen {
   updatedAt: string
 }
 
+export type ChatMember = User & { role?: 'admin' | 'member' }
+
 export interface Chat {
   id: string
   name: string
+  icon?: string
   isGroup: boolean
+  myRole?: 'admin' | 'member'
   activeAt: string
-  members: User[]
+  members: ChatMember[]
   unread: number
   last?: Message
   /** Up to when the others have read it (those whose read receipts you can see). */
@@ -207,6 +212,25 @@ export interface Server {
   requests?: number
   channels?: Channel[]
   createdAt: string
+  editedAt?: string
+}
+
+export interface ServerInvite {
+  code: string
+  serverId: string
+  createdBy?: string
+  maxUses: number
+  uses: number
+  expiresAt?: string
+  createdAt: string
+}
+
+export interface InvitePreview {
+  code: string
+  server: Server
+  expiresAt?: string
+  maxUses: number
+  uses: number
 }
 
 export type PostKind = 'post' | 'video' | 'short'
@@ -223,12 +247,15 @@ export interface Post {
   /** Whose post it replies to, if they may see it ("Replying to @ben"). */
   replyingTo?: { id: string; name: string; handle?: string }
   createdAt: string
+  editedAt?: string
   likes: number
   liked: boolean
   replies: number
   reposts: number
   /** You've reposted it. */
   reposted: boolean
+  /** You've bookmarked it. */
+  bookmarked?: boolean
   /** You (first) and people you follow who reposted it, most recent first. */
   repostedBy?: { id: string; name: string; handle?: string }[]
   /** When it reached your feed (its time, or when it was reposted). */
@@ -237,6 +264,14 @@ export interface Post {
   mentions?: User[]
   /** Emoji reactions, as the viewer sees them. */
   reactions?: Reaction[]
+}
+
+export interface LinkPreview {
+  url: string
+  title?: string
+  description?: string
+  imageUrl?: string
+  siteName?: string
 }
 
 export interface Gif {
@@ -252,6 +287,7 @@ export interface Person {
   /** likes: on all their posts, videos and shorts. */
   follows: { followers: number; following: number; followed: boolean; likes: number }
   canMessage: boolean
+  blocked?: boolean
 }
 
 export interface LauncherApp {
@@ -399,6 +435,8 @@ export const api = {
   people: (query = '', opts: { mentionable?: boolean } = {}) => call<User[]>('GET', `/people${q({ q: query, mentionable: opts.mentionable ? 1 : undefined })}`),
   person: (id: string) => call<Person>('GET', `/people/${id}`),
   follow: (id: string, on: boolean) => call<Person['follows']>('PUT', `/people/${id}/follow`, { on }),
+  blocks: () => call<User[]>('GET', '/blocks'),
+  block: (id: string, on: boolean) => call<{ blocked: boolean }>('PUT', `/people/${id}/block`, { on }),
   privacy: () => call<Privacy>('GET', '/me/privacy'),
   setPreferences: (change: Partial<Preferences>) => call<Preferences>('PUT', '/me/preferences', change),
   setPrivacy: (change: Partial<Omit<Privacy, 'personal'>>) => call<Privacy>('PUT', '/me/privacy', change),
@@ -417,7 +455,10 @@ export const api = {
   createChat: (userIds: string[], name = '') => call<Chat>('POST', '/chats', { userIds, name }),
   chat: (id: string) => call<Chat>('GET', `/chats/${id}`),
   renameChat: (id: string, name: string) => call<Chat>('PATCH', `/chats/${id}`, { name }),
+  updateChat: (id: string, body: { name?: string; iconMediaId?: string }) => call<Chat>('PATCH', `/chats/${id}`, body),
   addToChat: (id: string, userIds: string[]) => call<Chat>('POST', `/chats/${id}/members`, { userIds }),
+  removeChatMember: (id: string, userId: string) => call<Chat>('DELETE', `/chats/${id}/members/${userId}`),
+  setChatRole: (id: string, userId: string, role: 'admin' | 'member') => call<Chat>('PUT', `/chats/${id}/members/${userId}`, { role }),
   leaveChat: (id: string) => call<void>('DELETE', `/chats/${id}/members/me`),
   chatMessages: (id: string, before?: string) => call<Message[]>('GET', `/chats/${id}/messages${q({ before })}`),
   sendToChat: (id: string, body: string, attachments: Attachment[], replyTo?: string) => call<Message>('POST', `/chats/${id}/messages`, { body, attachments, replyTo }),
@@ -457,6 +498,12 @@ export const api = {
   addToServer: (id: string, userIds: string[]) => call<void>('POST', `/servers/${id}/members`, { userIds }),
   setServerRole: (id: string, userId: string, role: 'admin' | 'member') => call<void>('PUT', `/servers/${id}/members/${userId}`, { role }),
   removeFromServer: (id: string, userId: string) => call<void>('DELETE', `/servers/${id}/members/${userId}`),
+  serverInvites: (id: string) => call<ServerInvite[]>('GET', `/servers/${id}/invites`),
+  createServerInvite: (id: string, body: { maxUses?: number; expiresInHours?: number } = {}) =>
+    call<ServerInvite>('POST', `/servers/${id}/invites`, body),
+  revokeServerInvite: (id: string, code: string) => call<void>('DELETE', `/servers/${id}/invites/${code}`),
+  invitePreview: (code: string) => call<InvitePreview>('GET', `/invites/${encodeURIComponent(code)}`),
+  joinByInvite: (code: string) => call<Server>('POST', `/invites/${encodeURIComponent(code)}/join`),
   createChannel: (serverId: string, name: string) => call<Channel>('POST', `/servers/${serverId}/channels`, { name }),
   renameChannel: (id: string, name: string) => call<void>('PATCH', `/channels/${id}`, { name }),
   deleteChannel: (id: string) => call<void>('DELETE', `/channels/${id}`),
@@ -468,16 +515,20 @@ export const api = {
   deleteMessage: (id: string) => call<void>('DELETE', `/messages/${id}`),
 
   posts: (params: { kind?: PostKind; following?: boolean; author?: string; tag?: string; before?: string }) => call<Post[]>('GET', `/posts${q(params)}`),
+  bookmarks: (before?: string) => call<Post[]>('GET', `/bookmarks${q({ before })}`),
   createPost: (body: { kind: PostKind; title?: string; body: string; attachments: Attachment[]; public?: boolean; replyTo?: string }) =>
     call<Post>('POST', '/posts', body),
   post: (id: string) => call<{ post: Post; replies: Post[] }>('GET', `/posts/${id}`),
+  editPost: (id: string, body: string, title?: string) => call<Post>('PATCH', `/posts/${id}`, title === undefined ? { body } : { title, body }),
   deletePost: (id: string) => call<void>('DELETE', `/posts/${id}`),
   repost: (id: string, on: boolean) =>
     call<{ reposts: number; reposted: boolean; repostedBy: Post['repostedBy'] }>('PUT', `/posts/${id}/repost`, { on }),
   like: (id: string, on: boolean) => call<{ likes: number; liked: boolean }>('PUT', `/posts/${id}/like`, { on }),
+  bookmark: (id: string, on: boolean) => call<{ bookmarked: boolean }>('PUT', `/posts/${id}/bookmark`, { on }),
 
   gifFavourites: () => call<Gif[]>('GET', '/gifs/favourites'),
   favouriteGif: (gif: Gif, on: boolean) => call<void>('PUT', '/gifs/favourites', { gif, on }),
+  linkPreview: (url: string) => call<LinkPreview | undefined>('GET', `/link-preview${q({ url })}`),
 
   /** Uploads a file: a picture, a voice message or a video. */
   startUpload: (info: { kind: 'video'; contentType: string; size: number; duration?: number; width?: number; height?: number }) =>

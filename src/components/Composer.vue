@@ -7,7 +7,7 @@ import { ActionList, AudioPlayer, Avatar, Button, Card, Drawer, Emoji, emojiName
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type Attachment, type Gif, type User } from '../lib/api'
-import { displayName } from '../lib/nicknames'
+import { displayName, nicknames } from '../lib/nicknames'
 import { useKeyboard } from '../lib/keyboard'
 import { mentionAt } from '../lib/richtext'
 import { videoInfo } from '../lib/videoInfo'
@@ -372,7 +372,12 @@ function findMention() {
       // anyone else you may mention.
       const q = query.toLowerCase()
       const near = (props.members ?? []).filter(
-        (u) => !!u.handle && (u.handle.startsWith(q) || (u.name ?? '').toLowerCase().includes(q) || u.email?.toLowerCase() === q),
+        (u) =>
+          !!u.handle &&
+          (u.handle.startsWith(q) ||
+            (u.name ?? '').toLowerCase().includes(q) ||
+            u.email?.toLowerCase() === q ||
+            (nicknames.value[u.id] ?? '').toLowerCase().includes(q)),
       )
       const people = await api.people(query, { mentionable: true })
       if (seq !== searchSeq) return

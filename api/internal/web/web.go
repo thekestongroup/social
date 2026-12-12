@@ -1,6 +1,9 @@
 // Package web serves the Keston Social web app (the built files in a folder):
 // index.html for the app's own routes, long caching for hashed files, and
 // /config.json, which tells the app where Keston ID is.
+//
+// Canonical shared implementation lives in github.com/thekestongroup/id/kit/web;
+// kept standalone here so Docker builds need no external replace directive.
 package web
 
 import (
@@ -52,8 +55,7 @@ func Handler(dir, idURL string) http.Handler {
 			if p == "/manifest.webmanifest" {
 				h.Set("Content-Type", "application/manifest+json")
 			}
-			h.Set("Cache-Control", "no-cache")
-			if serveFile(w, r, filepath.Join(dir, filepath.FromSlash(p))) {
+			if serveFile(w, r, filepath.Join(dir, filepath.FromSlash(p)), "no-cache") {
 				return
 			}
 			http.NotFound(w, r)
@@ -62,19 +64,17 @@ func Handler(dir, idURL string) http.Handler {
 			// Hashed file names: safe to cache for a year. One from an older
 			// version is gone: say so (404), rather than sending index.html,
 			// so the app can tell and reload (lib/staleBuild.ts).
-			if serveFile(w, r, filepath.Join(dir, filepath.FromSlash(p))) {
-				h.Set("Cache-Control", "public, max-age=31536000, immutable")
+			if serveFile(w, r, filepath.Join(dir, filepath.FromSlash(p)), "public, max-age=31536000, immutable") {
 				return
 			}
 			http.NotFound(w, r)
 			return
 		}
-		if p != "/" && p != "/index.html" && serveFile(w, r, filepath.Join(dir, filepath.FromSlash(p))) {
+		if p != "/" && p != "/index.html" && serveFile(w, r, filepath.Join(dir, filepath.FromSlash(p)), "") {
 			return
 		}
 		// The app's own routes.
-		h.Set("Cache-Control", "no-cache")
-		serveFile(w, r, filepath.Join(dir, "index.html"))
+		serveFile(w, r, filepath.Join(dir, "index.html"), "no-cache")
 	}))
 }
 
@@ -97,7 +97,7 @@ func csp(idURL string) string {
 }
 
 // serveFile sends a file, or says false (nothing sent) when it isn't one.
-func serveFile(w http.ResponseWriter, r *http.Request, name string) bool {
+func serveFile(w http.ResponseWriter, r *http.Request, name, cacheControl string) bool {
 	f, err := os.Open(name)
 	if err != nil {
 		return false
@@ -110,20 +110,47 @@ func serveFile(w http.ResponseWriter, r *http.Request, name string) bool {
 	if ct := mime.TypeByExtension(filepath.Ext(name)); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
+	if cacheControl != "" {
+		w.Header().Set("Cache-Control", cacheControl)
+	}
 	http.ServeContent(w, r, name, st.ModTime(), f)
 	return true
 }
 
 type gzipWriter struct {
 	http.ResponseWriter
-	gz *gzip.Writer
+	gz         *gzip.Writer
+	wroteBody  bool
+	skipGzip   bool
+	headerSent bool
 }
 
-func (g gzipWriter) Write(b []byte) (int, error) { return g.gz.Write(b) }
+func (g *gzipWriter) Write(b []byte) (int, error) {
+	if !g.headerSent {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.skipGzip {
+		return g.ResponseWriter.Write(b)
+	}
+	g.wroteBody = true
+	return g.gz.Write(b)
+}
 
 // The compressed length isn't the file's.
-func (g gzipWriter) WriteHeader(code int) {
-	g.Header().Del("Content-Length")
+func (g *gzipWriter) WriteHeader(code int) {
+	if g.headerSent {
+		return
+	}
+	g.headerSent = true
+	if code == http.StatusNoContent || code == http.StatusNotModified || code < 200 {
+		g.skipGzip = true
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	h := g.Header()
+	h.Del("Content-Length")
+	h.Set("Content-Encoding", "gzip")
+	h.Add("Vary", "Accept-Encoding")
 	g.ResponseWriter.WriteHeader(code)
 }
 
@@ -135,12 +162,14 @@ func gzipped(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Add("Vary", "Accept-Encoding")
-		gz := gzip.NewWriter(io.Discard)
-		gz.Reset(w)
-		defer gz.Close()
-		next.ServeHTTP(gzipWriter{ResponseWriter: w, gz: gz}, r)
+		gz := gzip.NewWriter(w)
+		gw := &gzipWriter{ResponseWriter: w, gz: gz}
+		defer func() {
+			if gw.wroteBody && !gw.skipGzip {
+				_ = gz.Close()
+			}
+		}()
+		next.ServeHTTP(gw, r)
 	})
 }
 

@@ -10,7 +10,7 @@ const closedListShown = plainRef(false)
 // the right. New messages arrive live.
 import { useKeyboard } from '../lib/keyboard'
 import { current as newest } from '../lib/profiles'
-import { Eye, ArrowLeft, Bell, BellOff, CheckCheck, EyeOff, LogOut, MessageCirclePlus, MessagesSquare, Pencil, UserPlus } from '@lucide/vue'
+import { Eye, ArrowLeft, Bell, BellOff, CheckCheck, EyeOff, ImagePlus, LogOut, MessageCirclePlus, MessagesSquare, Pencil, Shield, Trash2, UserPlus, Users } from '@lucide/vue'
 import { Avatar, AvatarGroup, Button, ContextMenu, EmptyState, Input, Menu, type ContextMenuItem, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -22,7 +22,7 @@ import PeoplePicker from '../components/PeoplePicker.vue'
 import PresenceDot from '../components/PresenceDot.vue'
 import PresenceText from '../components/PresenceText.vue'
 import { watchPresence } from '../lib/presence'
-import { api, oldestFirst, type Attachment, type Chat, type Message, type User } from '../lib/api'
+import { api, oldestFirst, type Attachment, type Chat, type ChatMember, type Message, type User } from '../lib/api'
 import { onLive } from '../lib/live'
 import { useTyping } from '../lib/typing'
 import { avatarOf, chatName, chats, isMuted, loadChats, me } from '../lib/session'
@@ -192,11 +192,81 @@ async function addPeople() {
 }
 const renaming = ref(false)
 const newName = ref('')
-async function rename() {
+const iconMediaId = ref<string>()
+const iconPreview = ref<string>()
+const uploadingIcon = ref(false)
+const savingGroup = ref(false)
+const iconFileInput = ref<HTMLInputElement>()
+
+function openGroupEdit(c: Chat) {
+  newName.value = c.name ?? ''
+  iconMediaId.value = undefined
+  iconPreview.value = c.icon
+  renaming.value = true
+}
+async function pickIcon(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  uploadingIcon.value = true
+  try {
+    const res = await api.upload('image', file)
+    iconMediaId.value = res.id
+    iconPreview.value = res.url
+  } catch (err) {
+    notify({ type: 'error', title: t('chats.couldntUpdate'), description: err instanceof Error ? err.message : String(err) })
+  } finally {
+    uploadingIcon.value = false
+    if (iconFileInput.value) iconFileInput.value.value = ''
+  }
+}
+function clearIcon() {
+  iconMediaId.value = ''
+  iconPreview.value = undefined
+}
+async function saveGroup() {
+  if (!props.id || savingGroup.value) return
+  savingGroup.value = true
+  try {
+    const body: { name?: string; iconMediaId?: string } = { name: newName.value.trim() }
+    if (iconMediaId.value !== undefined) body.iconMediaId = iconMediaId.value
+    await api.updateChat(props.id, body)
+    await loadChats()
+    renaming.value = false
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntUpdate'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    savingGroup.value = false
+  }
+}
+
+const membersOpen = ref(false)
+const isGroupAdmin = (c: Chat | undefined) => !!c?.isGroup && c.myRole === 'admin'
+function memberMenu(m: ChatMember) {
+  if (!chat.value || !isGroupAdmin(chat.value) || m.id === me.value?.user.id) return []
+  return [
+    m.role === 'admin'
+      ? { label: t('chats.makeMember'), icon: Users, onSelect: () => void changeRole(m, 'member') }
+      : { label: t('chats.makeAdmin'), icon: Shield, onSelect: () => void changeRole(m, 'admin') },
+    { label: t('chats.removeMember'), icon: Trash2, onSelect: () => void kickMember(m) },
+  ]
+}
+async function changeRole(m: ChatMember, role: 'admin' | 'member') {
   if (!props.id) return
-  await api.renameChat(props.id, newName.value.trim())
-  await loadChats()
-  renaming.value = false
+  try {
+    await api.setChatRole(props.id, m.id, role)
+    await loadChats()
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntUpdate'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+async function kickMember(m: ChatMember) {
+  if (!props.id) return
+  try {
+    await api.removeChatMember(props.id, m.id)
+    await loadChats()
+  } catch (e) {
+    notify({ type: 'error', title: t('chats.couldntUpdate'), description: e instanceof Error ? e.message : String(e) })
+  }
 }
 async function leave(c: Chat) {
   await api.leaveChat(c.id)
@@ -242,10 +312,11 @@ async function inChat(c: Chat, then: () => void) {
 function actionsFor(c: Chat | undefined): ContextMenuItem[] {
   if (!c) return []
   return [
-    ...(c.isGroup
+    ...(c.isGroup ? [{ label: t('chats.members'), icon: Users, onSelect: () => void inChat(c, () => (membersOpen.value = true)) }] : []),
+    ...(isGroupAdmin(c)
       ? [
           { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => void inChat(c, () => (adding.value = true)) },
-          { label: t('chats.rename'), icon: Pencil, onSelect: () => void inChat(c, () => ((newName.value = c.name ?? ''), (renaming.value = true))) },
+          { label: t('chats.editGroup'), icon: Pencil, onSelect: () => void inChat(c, () => openGroupEdit(c)) },
         ]
       : []),
     isMuted(c)
@@ -295,12 +366,12 @@ function preview(c: Chat) {
 
 // Room under the message box for the iPhone's home bar (none while the
 // keyboard's up: it sits above the home bar).
-const { inset: keyboardUp } = useKeyboard()
+const { inset: keyboardUp, viewportHeight } = useKeyboard()
 const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }))
 </script>
 
 <template>
-  <div class="relative flex h-[calc(100dvh-3rem)] min-h-0 w-full overflow-hidden">
+  <div class="relative flex h-[calc(100dvh-3rem)] min-h-0 w-full overflow-hidden" :style="viewportHeight ? { height: `calc(${viewportHeight}px - 3rem)` } : undefined">
     <!-- The list of chats -->
     <aside :class="['flex w-full min-h-0 flex-col border-r border-ink/10 md:w-80 md:shrink-0', id && !swipe.revealing.value && 'max-md:invisible']" :inert="id && !swipe.revealing.value ? phoneSized : undefined" :aria-label="t('chats.chats')">
       <div class="flex items-center justify-between gap-2 p-4">
@@ -334,7 +405,8 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
             :aria-current="c.id === id ? 'page' : undefined"
             :class="['flex items-center gap-3 rounded-lg p-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus', (c.id === id || (menuOpen && menuChat?.id === c.id)) && 'bg-hover']"
           >
-            <AvatarGroup v-if="c.isGroup" :users="others(c).slice(0, 2).map(avatarOf)" size="sm" />
+            <Avatar v-if="c.isGroup && c.icon" :user="{ name: chatName(c), avatar: c.icon }" size="md" decorative />
+            <AvatarGroup v-else-if="c.isGroup" :users="others(c).slice(0, 2).map(avatarOf)" size="sm" />
             <PresenceDot v-else :user-id="others(c)[0]?.id"><Avatar :user="avatarOf(others(c)[0])" size="md" decorative /></PresenceDot>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="flex items-baseline justify-between gap-2">
@@ -364,9 +436,10 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
       ]"
       :style="swipe.style.value" :aria-label="chat ? chatName(chat) : t('chats.chat')">
       <template v-if="id && chat">
-        <header class="flex items-center gap-3 border-b border-ink/10 px-4 py-3">
+        <header class="flex shrink-0 items-center gap-3 border-b border-ink/10 px-4 py-3">
           <Button variant="ghost" size="sm" square class="md:hidden" :aria-label="t('chats.back')" @click="swipe.slideOff()"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
-          <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus" tabindex="-1" aria-hidden="true">
+          <Avatar v-if="chat.isGroup && chat.icon" :user="{ name: chatName(chat), avatar: chat.icon }" size="sm" decorative />
+          <RouterLink v-else-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus" tabindex="-1" aria-hidden="true">
             <PresenceDot :user-id="others(chat)[0]?.id"><Avatar :user="avatarOf(others(chat)[0])" size="sm" decorative /></PresenceDot>
           </RouterLink>
           <div class="flex min-w-0 flex-1 flex-col">
@@ -431,12 +504,41 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
       </template>
     </Slideover>
 
-    <Slideover v-model:open="renaming" :title="t('chats.renameGroup')">
+    <Slideover v-model:open="membersOpen" :title="t('chats.members')" :description="chat ? chatName(chat) : undefined">
       <template #body>
-        <form id="rename-chat" @submit.prevent="rename"><Input v-model="newName" :label="t('chats.groupName')" :max-length="100" /></form>
+        <ul v-if="chat" class="flex flex-col gap-1">
+          <li v-for="m in chat.members" :key="m.id" class="flex items-center gap-3 rounded-lg p-2">
+            <RouterLink :to="`/directory/${m.id}`" class="rounded-full" tabindex="-1" aria-hidden="true"><Avatar :user="avatarOf(m)" size="sm" decorative /></RouterLink>
+            <RouterLink :to="`/directory/${m.id}`" class="min-w-0 flex-1 truncate text-sm font-bold hover:underline"><EmojiText :text="newest(m).name ?? ''" :jumbo="false" /></RouterLink>
+            <span v-if="m.role === 'admin'" class="text-xs font-medium text-ink/65">{{ t('chats.admin') }}</span>
+            <Menu v-if="memberMenu(m).length" :items="memberMenu(m)" :label="t('chats.more')" size="sm" />
+          </li>
+        </ul>
+      </template>
+    </Slideover>
+
+    <Slideover v-model:open="renaming" :title="t('chats.editGroup')">
+      <template #body>
+        <form id="rename-chat" class="flex flex-col gap-4" @submit.prevent="saveGroup">
+          <div class="flex items-center gap-3">
+            <Avatar v-if="iconPreview" :user="{ name: newName || chatName(chat!), avatar: iconPreview }" size="lg" decorative />
+            <AvatarGroup v-else-if="chat" :users="others(chat).slice(0, 2).map(avatarOf)" size="md" />
+            <div class="flex flex-wrap items-center gap-2">
+              <input ref="iconFileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="sr-only" @change="pickIcon" />
+              <Button type="button" size="sm" variant="basic" :disabled="uploadingIcon" @click="iconFileInput?.click()">
+                <ImagePlus class="size-4" aria-hidden="true" />
+                {{ t('chats.changeIcon') }}
+              </Button>
+              <Button v-if="iconPreview" type="button" size="sm" variant="ghost" @click="clearIcon">
+                {{ t('chats.removeIcon') }}
+              </Button>
+            </div>
+          </div>
+          <Input v-model="newName" :label="t('chats.groupName')" :max-length="100" />
+        </form>
       </template>
       <template #footer>
-        <Button type="submit" form="rename-chat" variant="primary">{{ t('common.save') }}</Button>
+        <Button type="submit" form="rename-chat" variant="primary" :disabled="savingGroup || uploadingIcon">{{ t('common.save') }}</Button>
       </template>
     </Slideover>
   </div>

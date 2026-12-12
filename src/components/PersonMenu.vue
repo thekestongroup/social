@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Right-click (or press and hold) someone's name or picture, like Discord:
 // their profile, a message, your nickname for them, their @username.
-import { AtSign, MessageCircle, Pencil, UserRound } from '@lucide/vue'
+import { AtSign, Ban, MessageCircle, Pencil, UserRound } from '@lucide/vue'
 import { ContextMenu, useNotifications, type ContextMenuItem } from '@thekestongroup/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -38,6 +38,16 @@ async function copyHandle(handle: string) {
   }
 }
 
+async function blockPerson(id: string, name: string) {
+  try {
+    await api.block(id, true)
+    window.dispatchEvent(new CustomEvent('social:blocked', { detail: { id, blocked: true } }))
+    notify({ type: 'success', title: t('people.blockedToast', { name }), compact: true })
+  } catch (e) {
+    notify({ type: 'error', title: t('people.couldntBlock'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
 const items = computed<ContextMenuItem[]>(() => {
   const u = props.user
   if (!u) return []
@@ -48,6 +58,9 @@ const items = computed<ContextMenuItem[]>(() => {
     list.push({ label: nicknames.value[u.id] ? t('profile.changeNickname') : t('profile.setNickname'), icon: Pencil, onSelect: () => nameSomeone(u) })
   }
   if (u.handle) list.push({ label: t('people.copyHandle'), icon: AtSign, onSelect: () => void copyHandle(u.handle!) })
+  if (!mine) {
+    list.push({ label: t('people.block'), icon: Ban, danger: true, onSelect: () => void blockPerson(u.id, displayName(u) ?? u.name) })
+  }
   return list
 })
 </script>

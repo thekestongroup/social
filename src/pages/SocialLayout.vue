@@ -5,7 +5,7 @@ import NicknameEditor from '../components/NicknameEditor.vue'
 import InstallApp from '../components/InstallApp.vue'
 import NotificationPrompt from '../components/NotificationPrompt.vue'
 import { installed, offerInstall } from '../lib/install'
-import { CircleAlert, WifiOff, CircleUserRound, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
+import { Bookmark, CircleAlert, WifiOff, CircleUserRound, Hash, House, MessageCircle, MessagesSquare, MonitorPlay, Settings, Users, Smartphone } from '@lucide/vue'
 import { AppShell, Button, Card, EmojiText, EmptyState, NotificationPane, Spinner, createNotifications, type AppLauncherApp, type NotificationInput, type Notifications, type SidebarSection } from '@thekestongroup/ui'
 import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -126,6 +126,7 @@ const nav = computed<SidebarSection[]>(() => {
     { label: t('titles.watch'), icon: MonitorPlay, to: '/watch', active: active('/watch') },
     { label: t('titles.messages'), icon: MessageCircle, to: '/messages', active: active('/messages', false), ...(unread.value ? { badge: unread.value, badgeColor: 'red' as const } : {}) },
     { label: t('titles.servers'), icon: MessagesSquare, to: '/servers', active: active('/servers') },
+    { label: t('titles.bookmarks'), icon: Bookmark, to: '/bookmarks', active: active('/bookmarks') },
   ]
   // The directory is your organisation's people: personal accounts have none.
   if (!me.value?.organisation.personal) items.push({ label: t('titles.directory'), icon: Users, to: '/directory', active: active('/directory', false) && !mine.value })

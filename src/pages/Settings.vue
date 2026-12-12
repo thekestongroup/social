@@ -8,13 +8,15 @@
 // - Your account: your name, username and picture are your Keston account's,
 //   the same in every Keston app, so they're changed in Keston ID.
 import { ExternalLink } from '@lucide/vue'
-import { AsyncState, Button, Card, PageHeader, Select, SettingsRow, Switch, useNotifications } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Button, Card, EmojiText, PageHeader, Select, SettingsRow, Switch, useNotifications } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api, type Privacy } from '../lib/api'
+import { RouterLink } from 'vue-router'
+import { api, type Privacy, type User } from '../lib/api'
 import { idUrl } from '../lib/auth'
 import { mediaLoading, setMediaLoading, type MediaLoading } from '../lib/dataSaver'
-import { me } from '../lib/session'
+import { displayName } from '../lib/nicknames'
+import { avatarOf, me } from '../lib/session'
 import { checkNotifications, disableNotifications, enableNotifications, notificationState } from '../lib/notifications'
 
 const { t } = useI18n()
@@ -22,6 +24,7 @@ const { notify } = useNotifications()
 
 const personal = computed(() => me.value?.organisation.personal === true)
 const privacy = ref<Privacy>()
+const blockedUsers = ref<User[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 
@@ -29,7 +32,9 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    privacy.value = await api.privacy()
+    const [p, b] = await Promise.all([api.privacy(), api.blocks()])
+    privacy.value = p
+    blockedUsers.value = b
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -37,6 +42,21 @@ async function load() {
   }
 }
 onMounted(load)
+
+const unblocking = ref<Record<string, boolean>>({})
+async function unblock(user: User) {
+  if (unblocking.value[user.id]) return
+  unblocking.value[user.id] = true
+  try {
+    await api.block(user.id, false)
+    blockedUsers.value = blockedUsers.value.filter((u) => u.id !== user.id)
+    notify({ type: 'success', title: t('people.unblockedToast', { name: displayName(user) ?? user.name }), compact: true })
+  } catch (e) {
+    notify({ type: 'error', title: t('people.couldntBlock'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    unblocking.value[user.id] = false
+  }
+}
 
 // Saved as soon as it's picked.
 async function save(change: Partial<Omit<Privacy, 'personal'>>) {
@@ -161,6 +181,24 @@ async function setAutoContinue(on: boolean) {
           </SettingsRow>
         </div>
       </AsyncState>
+    </Card>
+
+    <Card :title="t('settings.blocked.title')" :description="t('settings.blocked.description')">
+      <p v-if="!blockedUsers.length" class="text-sm text-ink/65">{{ t('settings.blocked.empty') }}</p>
+      <ul v-else class="divide-y divide-line">
+        <li v-for="u in blockedUsers" :key="u.id" class="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+          <RouterLink :to="`/directory/${u.id}`" class="flex min-w-0 items-center gap-3 hover:underline">
+            <Avatar :user="avatarOf(u)" size="sm" decorative />
+            <div class="min-w-0">
+              <p class="truncate text-sm font-medium"><EmojiText :text="displayName(u) ?? u.name" :jumbo="false" /></p>
+              <p v-if="u.handle" class="truncate text-xs text-ink/65">@{{ u.handle }}</p>
+            </div>
+          </RouterLink>
+          <Button variant="basic" size="sm" :disabled="unblocking[u.id]" @click="unblock(u)">
+            {{ t('people.unblock') }}
+          </Button>
+        </li>
+      </ul>
     </Card>
 
     <Card :title="t('notifications.title')" :description="t('notifications.description')">

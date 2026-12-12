@@ -18,6 +18,7 @@ import (
 
 	"github.com/thekestongroup/id/kit/auth"
 	"github.com/thekestongroup/social/api/internal/appsettings"
+	"github.com/thekestongroup/social/api/internal/linkpreview"
 	"github.com/thekestongroup/social/api/internal/live"
 	"github.com/thekestongroup/social/api/internal/media"
 	"github.com/thekestongroup/social/api/internal/push"
@@ -38,6 +39,13 @@ type API struct {
 	// Called when a video's waiting to be processed (starts the worker job).
 	processing func()
 	push       *push.Sender
+	previewer  *linkpreview.Fetcher
+
+	msgLimit     *rateLimiter
+	postLimit    *rateLimiter
+	uploadLimit  *rateLimiter
+	reactLimit   *rateLimiter
+	previewLimit *rateLimiter
 
 	mu   sync.Mutex
 	seen map[string]time.Time // when each person's profile was last refreshed
@@ -60,7 +68,13 @@ type Options struct {
 func New(o Options) *API {
 	a := &API{st: o.Store, hub: o.Hub, files: o.Files, signer: o.Signer, verifier: o.Verifier,
 		idURL: strings.TrimRight(o.IDURL, "/"), giphyKey: o.GiphyKey, client: &http.Client{Timeout: 10 * time.Second},
-		seen: map[string]time.Time{}, processing: o.Processing, push: o.Push}
+		seen: map[string]time.Time{}, processing: o.Processing, push: o.Push, previewer: linkpreview.New(),
+		msgLimit:     newRateLimiter(60, time.Minute),
+		postLimit:    newRateLimiter(20, time.Minute),
+		uploadLimit:  newRateLimiter(30, time.Minute),
+		reactLimit:   newRateLimiter(60, time.Minute),
+		previewLimit: newRateLimiter(60, time.Minute),
+	}
 	if a.processing == nil {
 		a.processing = func() {}
 	}
@@ -90,15 +104,19 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/people", a.searchPeople)
 	h("GET /api/people/{id}", a.person)
 	h("PUT /api/people/{id}/follow", a.follow)
+	h("PUT /api/people/{id}/block", a.block)
+	h("GET /api/blocks", a.blocks)
 
 	h("GET /api/chats", a.chats)
 	h("POST /api/chats", a.createChat)
 	h("GET /api/chats/{id}", a.chat)
-	h("PATCH /api/chats/{id}", a.renameChat)
+	h("PATCH /api/chats/{id}", a.updateChat)
 	h("POST /api/chats/{id}/members", a.addChatMembers)
 	h("DELETE /api/chats/{id}/members/me", a.leaveChat)
+	h("DELETE /api/chats/{id}/members/{user}", a.removeChatMember)
+	h("PUT /api/chats/{id}/members/{user}", a.setChatRole)
 	h("GET /api/chats/{id}/messages", a.chatMessages)
-	h("POST /api/chats/{id}/messages", a.sendChatMessage)
+	h("POST /api/chats/{id}/messages", a.limitUser(a.msgLimit, a.sendChatMessage))
 	h("POST /api/chats/{id}/read", a.readChat)
 	h("POST /api/chats/{id}/close", a.closeChat)
 	h("DELETE /api/chats/{id}/close", a.closeChat)
@@ -121,6 +139,11 @@ func (a *API) Handler() http.Handler {
 	h("POST /api/servers/{id}/requests/{user}", a.answerJoinRequest)
 	h("POST /api/servers/{id}/leave", a.leaveServer)
 	h("GET /api/servers/{id}/members", a.serverMembers)
+	h("GET /api/servers/{id}/invites", a.serverInvites)
+	h("POST /api/servers/{id}/invites", a.createServerInvite)
+	h("DELETE /api/servers/{id}/invites/{code}", a.revokeServerInvite)
+	h("GET /api/invites/{code}", a.invitePreview)
+	h("POST /api/invites/{code}/join", a.joinByInvite)
 	h("PUT /api/servers/{id}/notifications", a.setServerNotify)
 	h("POST /api/channels/{id}/read", a.readChannel)
 	h("POST /api/servers/{id}/members", a.addServerMembers)
@@ -130,7 +153,7 @@ func (a *API) Handler() http.Handler {
 	h("PATCH /api/channels/{id}", a.renameChannel)
 	h("DELETE /api/channels/{id}", a.deleteChannel)
 	h("GET /api/channels/{id}/messages", a.channelMessages)
-	h("POST /api/channels/{id}/messages", a.sendChannelMessage)
+	h("POST /api/channels/{id}/messages", a.limitUser(a.msgLimit, a.sendChannelMessage))
 	h("POST /api/channels/{id}/typing", a.channelTyping)
 
 	h("GET /api/messages/{id}", a.message)
@@ -138,25 +161,29 @@ func (a *API) Handler() http.Handler {
 	h("DELETE /api/messages/{id}", a.deleteMessage)
 
 	h("GET /api/posts", a.posts)
-	h("POST /api/posts", a.createPost)
+	h("GET /api/bookmarks", a.bookmarks)
+	h("POST /api/posts", a.limitUser(a.postLimit, a.createPost))
 	h("GET /api/posts/{id}", a.post)
+	h("PATCH /api/posts/{id}", a.editPost)
 	h("DELETE /api/posts/{id}", a.deletePost)
 	h("PUT /api/posts/{id}/like", a.like)
 	h("PUT /api/posts/{id}/repost", a.repost)
-	h("PUT /api/posts/{id}/reactions/{emoji}", a.reactToPost)
+	h("PUT /api/posts/{id}/bookmark", a.bookmark)
+	h("PUT /api/posts/{id}/reactions/{emoji}", a.limitUser(a.reactLimit, a.reactToPost))
 	h("DELETE /api/posts/{id}/reactions/{emoji}", a.reactToPost)
 	h("GET /api/me/reactions", a.favouriteReactions)
-	h("PUT /api/messages/{id}/reactions/{emoji}", a.reactToMessage)
+	h("PUT /api/messages/{id}/reactions/{emoji}", a.limitUser(a.reactLimit, a.reactToMessage))
 	h("DELETE /api/messages/{id}/reactions/{emoji}", a.reactToMessage)
 	h("PUT /api/messages/{id}/listens/{mediaId}", a.listenToMessage)
 
-	h("POST /api/media", a.upload)
-	h("POST /api/uploads", a.startUpload)
+	h("POST /api/media", a.limitUser(a.uploadLimit, a.upload))
+	h("POST /api/uploads", a.limitUser(a.uploadLimit, a.startUpload))
 	h("GET /api/uploads/{id}", a.uploadStatus)
 	h("PUT /api/uploads/{id}/parts/{n}", a.uploadPart)
 	h("POST /api/uploads/{id}/complete", a.completeUpload)
 	h("GET /api/gifs/favourites", a.gifFavourites)
 	h("PUT /api/gifs/favourites", a.favouriteGif)
+	h("GET /api/link-preview", a.limitUser(a.previewLimit, a.linkPreview))
 	h("GET /api/events", a.events)
 
 	mux.HandleFunc("GET /media/{id}", a.serveMedia)
@@ -200,7 +227,15 @@ func (a *API) withCaller(f func(w http.ResponseWriter, r *http.Request, c *calle
 				slog.Warn("refresh profile", "user", claims.Subject, "error", err)
 			} else {
 				a.mu.Lock()
-				a.seen[claims.Subject] = time.Now()
+				now := time.Now()
+				a.seen[claims.Subject] = now
+				if len(a.seen) > 10000 {
+					for id, t := range a.seen {
+						if now.Sub(t) > 10*time.Minute {
+							delete(a.seen, id)
+						}
+					}
+				}
 				a.mu.Unlock()
 			}
 		}
@@ -397,7 +432,21 @@ func (a *API) searchPeople(w http.ResponseWriter, r *http.Request, c *caller) {
 	if !c.org.Personal {
 		a.syncColleagues(r, c, q)
 	}
-	people, err := a.st.SearchPeople(r.Context(), c.user, q, 50)
+	var nicknameIDs []string
+	if trimmed := strings.TrimPrefix(strings.ToLower(q), "@"); trimmed != "" {
+		var nicks []struct {
+			UserID   string `json:"userId"`
+			Nickname string `json:"nickname"`
+		}
+		if err := a.idGet(r, "/v1/me/nicknames", &nicks); err == nil {
+			for _, n := range nicks {
+				if strings.Contains(strings.ToLower(n.Nickname), trimmed) {
+					nicknameIDs = append(nicknameIDs, n.UserID)
+				}
+			}
+		}
+	}
+	people, err := a.st.SearchPeople(r.Context(), c.user, q, nicknameIDs, 50)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -426,6 +475,11 @@ func (a *API) visibleUser(r *http.Request, c *caller, id string) (*store.User, b
 	if err != nil {
 		return nil, false, err
 	}
+	if blockedByThem, err := a.st.BlockedBy(r.Context(), id, c.user.ID); err != nil {
+		return nil, false, err
+	} else if blockedByThem {
+		return nil, false, store.ErrNotFound
+	}
 	if u.OrganisationID == c.org.ID {
 		return u, true, nil
 	}
@@ -442,13 +496,23 @@ func (a *API) person(w http.ResponseWriter, r *http.Request, c *caller) {
 		storeError(w, r, err)
 		return
 	}
+	blocked, err := a.st.BlockedBy(r.Context(), c.user.ID, u.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
 	counts, err := a.st.FollowCounts(r.Context(), c.user.ID, u.ID)
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
 	u.ShowEmailTo(c.user, c.org.Personal)
-	writeJSON(w, http.StatusOK, map[string]any{"user": u, "follows": counts, "canMessage": canMessage && u.ID != c.user.ID})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":       u,
+		"follows":    counts,
+		"canMessage": canMessage && !blocked && u.ID != c.user.ID,
+		"blocked":    blocked,
+	})
 }
 
 func (a *API) follow(w http.ResponseWriter, r *http.Request, c *caller) {
@@ -466,6 +530,15 @@ func (a *API) follow(w http.ResponseWriter, r *http.Request, c *caller) {
 	if u.ID == c.user.ID {
 		problem(w, http.StatusBadRequest, "invalid", "followYourself", "You can't follow yourself.", nil)
 		return
+	}
+	if in.On {
+		if blocked, err := a.st.BlockedBy(r.Context(), c.user.ID, u.ID); err != nil {
+			serverError(w, r, err)
+			return
+		} else if blocked {
+			forbidden(w, "blocked", "You've blocked this person.")
+			return
+		}
 	}
 	if err := a.st.Follow(r.Context(), c.user.ID, u.ID, in.On); err != nil {
 		serverError(w, r, err)

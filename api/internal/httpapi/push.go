@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
@@ -35,10 +37,16 @@ func (a *API) subscribePush(w http.ResponseWriter, r *http.Request, c *caller) {
 		return
 	}
 	u, err := url.Parse(in.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Host == "" || len(in.Endpoint) > 2000 || in.Keys.P256dh == "" || in.Keys.Auth == "" ||
-		len(in.Keys.P256dh) > 200 || len(in.Keys.Auth) > 100 {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(in.Endpoint) > 2000 ||
+		in.Keys.P256dh == "" || in.Keys.Auth == "" || len(in.Keys.P256dh) > 200 || len(in.Keys.Auth) > 100 {
 		invalid(w, "badRequest", "That isn't a push subscription.")
 		return
+	}
+	if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
+		if push.PublicOnly("", net.JoinHostPort(addr.String(), "443"), nil) != nil {
+			invalid(w, "badRequest", "That isn't a push subscription.")
+			return
+		}
 	}
 	if err := a.st.SavePush(r.Context(), store.PushSubscription{Endpoint: in.Endpoint, UserID: c.user.ID,
 		P256dh: in.Keys.P256dh, Auth: in.Keys.Auth}); err != nil {

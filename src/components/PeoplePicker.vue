@@ -4,7 +4,7 @@
 // one's picked with Enter, ↑ and ↓ move, or click one.
 import { Check, Search } from '@lucide/vue'
 import { Avatar, Input, Spinner, EmojiText } from '@thekestongroup/ui'
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import { displayName } from '../lib/nicknames'
@@ -17,34 +17,49 @@ const props = defineProps<{ /** Only people from your organisation (e.g. a serve
 const query = ref('')
 const results = ref<User[]>([])
 const loading = ref(false)
+const searched = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
+let seq = 0
+
+const allowed = (u: User) => !props.exclude?.includes(u.id) && (!props.ownOnly || u.organisationId === me.value?.organisation.id)
+
+const shown = computed(() => {
+  const resultIds = new Set(results.value.map((u) => u.id))
+  const pinned = selected.value.filter((u) => allowed(u) && !resultIds.has(u.id))
+  return [...pinned, ...results.value]
+})
 
 async function search() {
+  const q = query.value.trim()
+  const run = ++seq
   loading.value = true
   try {
-    const list = await api.people(query.value.trim())
-    results.value = list.filter((u) => !props.exclude?.includes(u.id) && (!props.ownOnly || u.organisationId === me.value?.organisation.id))
+    const list = await api.people(q)
+    if (run !== seq) return
+    results.value = list.filter(allowed)
+    searched.value = q !== ''
   } finally {
-    loading.value = false
+    if (run === seq) loading.value = false
   }
 }
-watch(query, () => {
+watch(query, (value) => {
   clearTimeout(timer)
+  if (!value.trim()) searched.value = false
   timer = setTimeout(search, 250)
 })
 // Which one Enter picks: the top one, until ↑ or ↓ moves it.
 const active = ref(0)
-watch(results, () => (active.value = 0))
+watch(shown, () => (active.value = 0))
 function key(e: KeyboardEvent) {
-  const n = results.value.length
+  const n = shown.value.length
   if (!n) return
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     active.value = (active.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
-    nextTick(() => document.getElementById(`person-${results.value[active.value].id}`)?.scrollIntoView({ block: 'nearest' }))
+    nextTick(() => document.getElementById(`person-${shown.value[active.value].id}`)?.scrollIntoView({ block: 'nearest' }))
   } else if (e.key === 'Enter' && !e.isComposing) {
     e.preventDefault()
-    toggle(results.value[active.value])
+    toggle(shown.value[active.value])
   }
 }
 onMounted(search)
@@ -64,17 +79,24 @@ function toggle(u: User) {
       autocomplete="off"
       role="combobox"
       aria-autocomplete="list"
-      :aria-expanded="results.length > 0"
+      :aria-expanded="shown.length > 0"
       aria-controls="people-results"
-      :aria-activedescendant="results[active] ? `person-${results[active].id}` : undefined"
+      :aria-activedescendant="shown[active] ? `person-${shown[active].id}` : undefined"
+      @input="query = ($event.target as HTMLInputElement).value"
       @keydown="key"
     >
       <template #leading><Search /></template>
     </Input>
-    <div v-if="loading && !results.length" class="flex justify-center p-4"><Spinner :label="t('people.searching')" /></div>
-    <p v-else-if="!results.length" class="text-sm text-ink/65">{{ t('people.noOne') }}</p>
-    <ul v-else id="people-results" role="listbox" aria-multiselectable="true" class="flex flex-col" :aria-label="t('people.people')">
-      <li v-for="(u, i) in results" :id="`person-${u.id}`" :key="u.id" role="option" :aria-selected="isSelected(u)">
+    <div v-if="loading && !shown.length" class="flex justify-center p-4"><Spinner :label="t('people.searching')" /></div>
+    <ul
+      v-else-if="shown.length || (searched && !loading && query.trim())"
+      id="people-results"
+      role="listbox"
+      aria-multiselectable="true"
+      class="flex flex-col"
+      :aria-label="t('people.people')"
+    >
+      <li v-for="(u, i) in shown" :id="`person-${u.id}`" :key="u.id" role="option" :aria-selected="isSelected(u)">
         <button
           type="button"
           tabindex="-1"
@@ -89,6 +111,9 @@ function toggle(u: User) {
           </span>
           <Check v-if="isSelected(u)" class="size-4 text-accent-fg" aria-hidden="true" />
         </button>
+      </li>
+      <li v-if="searched && !loading && query.trim() && !results.length" class="p-2 text-sm text-ink/65" role="status">
+        {{ t('people.userNotFound') }}
       </li>
     </ul>
   </div>

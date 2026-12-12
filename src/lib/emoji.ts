@@ -7,7 +7,16 @@ import { quickReactions } from './reactions'
 const KEY = 'keston-social:recent-emoji'
 const MAX = 36
 
-const recent = ref<string[]>(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[])
+function readList(key: string): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
+    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const recent = ref<string[]>(readList(KEY))
 
 /** Counts an emoji as used (sent or reacted with). */
 export function noteEmoji(emoji: string) {
@@ -30,7 +39,7 @@ export async function keepEmojiAhead() {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
   if (!sw?.controller || connection?.saveData) return
   const KEPT = 'keston-social:emoji-kept'
-  const kept = new Set<string>(JSON.parse(localStorage.getItem(KEPT) ?? '[]') as string[])
+  const kept = new Set<string>(readList(KEPT))
   const wanted = [...new Set([...recent.value, ...quickReactions.value, ...commonEmoji])].filter((e) => !kept.has(e))
   for (const e of wanted) {
     if (!navigator.onLine) return

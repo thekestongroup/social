@@ -3,8 +3,8 @@
 // its admins) its settings, channels and members.
 import { useKeyboard } from '../lib/keyboard'
 import { current as newest } from '../lib/profiles'
-import { Bell, Hash, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
-import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, RadioGroup, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
+import { Bell, Copy, Hash, Link2, LogOut, Plus, Settings2, Trash2, UserCheck, UserPlus, Users } from '@lucide/vue'
+import { AsyncState, Avatar, Button, ConfirmDialog, EmptyState, Input, InputTextArea, Menu, RadioGroup, Select, Slideover, Spinner, TypingIndicator, formatDateTime, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Composer from '../components/Composer.vue'
@@ -12,7 +12,7 @@ import ReplyBar from '../components/ReplyBar.vue'
 import JoinAccess from '../components/JoinAccess.vue'
 import MessageList from '../components/MessageList.vue'
 import PeoplePicker from '../components/PeoplePicker.vue'
-import { api, oldestFirst, type Attachment, type Message, type Server, type ServerNotify, type User } from '../lib/api'
+import { api, oldestFirst, type Attachment, type Message, type Server, type ServerInvite, type ServerNotify, type User } from '../lib/api'
 import { onLive } from '../lib/live'
 import { useTyping } from '../lib/typing'
 import { displayName } from '../lib/nicknames'
@@ -295,6 +295,61 @@ async function removeMember(m: User) {
   members.value = members.value.filter((x) => x.id !== m.id)
 }
 
+// ── Invite links (admins) ───────────────────────────────────────────────
+const invitesOpen = ref(false)
+const invites = ref<ServerInvite[]>([])
+const loadingInvites = ref(false)
+const creatingInvite = ref(false)
+const inviteExpiry = ref('168')
+const inviteMaxUses = ref('')
+const inviteExpiryOptions = computed(() => [
+  { value: '0', label: t('server.invites.never') },
+  { value: '1', label: t('server.invites.h1') },
+  { value: '24', label: t('server.invites.h24') },
+  { value: '168', label: t('server.invites.d7') },
+  { value: '720', label: t('server.invites.d30') },
+])
+async function openInvites() {
+  invitesOpen.value = true
+  loadingInvites.value = true
+  try {
+    invites.value = await api.serverInvites(props.id)
+  } finally {
+    loadingInvites.value = false
+  }
+}
+async function createInvite() {
+  if (creatingInvite.value) return
+  creatingInvite.value = true
+  try {
+    const maxUses = Math.max(0, Number.parseInt(inviteMaxUses.value || '0', 10) || 0)
+    const expiresInHours = Math.max(0, Number.parseInt(inviteExpiry.value || '0', 10) || 0)
+    const inv = await api.createServerInvite(props.id, { maxUses, expiresInHours })
+    invites.value = [inv, ...invites.value]
+    inviteMaxUses.value = ''
+  } catch (e) {
+    notify({ type: 'error', title: t('common.couldntSave'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    creatingInvite.value = false
+  }
+}
+async function copyInvite(code: string) {
+  try {
+    await navigator.clipboard.writeText(`${location.origin}/invites/${code}`)
+    notify({ type: 'success', title: t('server.invites.copied'), compact: true })
+  } catch {
+    notify({ type: 'error', title: t('messages.couldntCopy') })
+  }
+}
+async function revokeInvite(code: string) {
+  try {
+    await api.revokeServerInvite(props.id, code)
+    invites.value = invites.value.filter((i) => i.code !== code)
+  } catch (e) {
+    notify({ type: 'error', title: t('common.couldntDelete'), description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
 interface MenuItem {
   label: string
   icon?: Component
@@ -318,6 +373,7 @@ const serverMenu = computed(() => {
   if (admin.value)
     items.push(
       { label: t('chats.addPeople'), icon: UserPlus, onSelect: () => (inviting.value = true) },
+      { label: t('server.invites.title'), icon: Link2, onSelect: () => void openInvites() },
       { label: t('server.addChannel'), icon: Plus, onSelect: () => (addingChannel.value = true) },
       { label: t('server.settings'), icon: Settings2, onSelect: openSettings },
     )
@@ -328,13 +384,13 @@ const serverMenu = computed(() => {
 
 // Room under the message box for the iPhone's home bar (none while the
 // keyboard's up: it sits above the home bar).
-const { inset: keyboardUp } = useKeyboard()
+const { inset: keyboardUp, viewportHeight } = useKeyboard()
 const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }))
 </script>
 
 <template>
   <AsyncState :loading="loading" :error="error" retryable class="p-6" @retry="load">
-    <div v-if="server" class="flex h-[calc(100dvh-3rem)] min-h-0 w-full">
+    <div v-if="server" class="flex h-[calc(100dvh-3rem)] min-h-0 w-full" :style="viewportHeight ? { height: `calc(${viewportHeight}px - 3rem)` } : undefined">
       <aside class="flex w-56 shrink-0 flex-col border-r border-ink/10 max-md:hidden" :aria-label="t('server.channels')">
         <div class="flex items-start justify-between gap-2 p-4">
           <h1 tabindex="-1" class="min-w-0 truncate text-lg font-bold outline-none"><EmojiText :text="server.name ?? ''" :jumbo="false" /></h1>
@@ -365,7 +421,7 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
       </aside>
 
       <section class="flex min-h-0 min-w-0 flex-1 flex-col" :aria-label="current ? `#${current.name}` : server.name">
-        <header class="flex items-center gap-2 border-b border-ink/10 p-3">
+        <header class="flex shrink-0 items-center gap-2 border-b border-ink/10 p-3">
           <Hash class="size-5 text-ink/65" aria-hidden="true" />
           <h2 class="min-w-0 flex-1 truncate font-bold"><EmojiText :text="current?.name ?? ''" :jumbo="false" /></h2>
           <span class="text-xs text-ink/65 max-sm:hidden">{{ t('servers.members', server.members) }}</span>
@@ -455,6 +511,42 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
       </template>
       <template #footer>
         <Button variant="primary" :disabled="!invite.length" @click="addMembers">{{ t('chats.add', invite.length) }}</Button>
+      </template>
+    </Slideover>
+
+    <Slideover v-model:open="invitesOpen" :title="t('server.invites.title')" :description="server?.name">
+      <template #body>
+        <div class="flex flex-col gap-5">
+          <form class="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3" @submit.prevent="createInvite">
+            <Select v-model="inviteExpiry" :label="t('server.invites.expires')" :options="inviteExpiryOptions" />
+            <Input v-model="inviteMaxUses" type="number" min="0" max="10000" :label="t('server.invites.maxUses')" :placeholder="t('server.invites.unlimited')" />
+            <Button type="submit" variant="primary" size="sm" :disabled="creatingInvite">
+              <Link2 class="size-4" aria-hidden="true" />
+              {{ t('server.invites.create') }}
+            </Button>
+          </form>
+          <Spinner v-if="loadingInvites" :label="t('common.loading')" />
+          <p v-else-if="!invites.length" class="text-sm text-ink/65">{{ t('server.invites.none') }}</p>
+          <ul v-else class="flex flex-col gap-2">
+            <li v-for="inv in invites" :key="inv.code" class="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+              <div class="min-w-0">
+                <p class="truncate font-mono text-sm font-bold">{{ inv.code }}</p>
+                <p class="text-xs text-ink/65">
+                  {{ inv.maxUses ? t('server.invites.usesLimited', { uses: inv.uses, max: inv.maxUses }) : t('server.invites.usesUnlimited', { uses: inv.uses }) }}
+                  <template v-if="inv.expiresAt"> · {{ t('server.invites.expiresAt', { time: formatDateTime(inv.expiresAt) }) }}</template>
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <Button size="sm" variant="basic" :aria-label="t('server.invites.copy')" @click="copyInvite(inv.code)">
+                  <Copy class="size-3.5" aria-hidden="true" />
+                </Button>
+                <Button size="sm" variant="ghost" :aria-label="t('server.invites.revoke')" @click="revokeInvite(inv.code)">
+                  <Trash2 class="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            </li>
+          </ul>
+        </div>
       </template>
     </Slideover>
 

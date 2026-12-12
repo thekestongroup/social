@@ -18,11 +18,13 @@
     "messages": "Messages",
     "servers": "Servers",
     "server": "Server",
+    "invite": "Server invite",
     "directory": "Directory",
     "profile": "Profile",
     "notFound": "Not found",
     "unread": "({n}) {title}",
     "tag": "Hashtag",
+    "bookmarks": "Bookmarks",
     "settings": "Settings"
   },
   "people": {
@@ -37,7 +39,13 @@
     "findHelperPersonal": "Type someone’s {'@'}username or email address. ↑ and ↓ to move, Enter to pick.",
     "searching": "Searching",
     "noOne": "No one found.",
-    "people": "People"
+    "userNotFound": "User not found",
+    "people": "People",
+    "block": "Block",
+    "unblock": "Unblock",
+    "blockedToast": "Blocked {name}",
+    "unblockedToast": "Unblocked {name}",
+    "couldntBlock": "Couldn't update block"
   },
   "chats": {
     "justYou": "Just you",
@@ -73,7 +81,17 @@
     "addTo": "To {name}",
     "add": "Add | Add 1 | Add {n}",
     "renameGroup": "Rename group",
+    "editGroup": "Edit group",
     "groupName": "Group name",
+    "groupIcon": "Group icon",
+    "changeIcon": "Change picture",
+    "removeIcon": "Remove picture",
+    "couldntUpdate": "Couldn't update group",
+    "members": "Members",
+    "admin": "Admin",
+    "makeAdmin": "Make admin",
+    "makeMember": "Make member",
+    "removeMember": "Remove from group",
     "close": "Hide chat",
     "reopen": "Show chat again",
     "closed": "Hidden chats",
@@ -168,6 +186,9 @@
     "editOwn": "You can only edit your own messages.",
     "editNotAllowed": "Your organisation doesn't let you edit messages.",
     "editTooLate": "It's too late to edit this message.",
+    "editOwnPosts": "You can only edit your own posts.",
+    "editNotAllowedPosts": "Your organisation doesn't let you edit posts.",
+    "editTooLatePost": "It's too late to edit this post.",
     "deleteOwnMessages": "You can only delete your own messages.",
     "postTooLong": "Posts can be up to 2,000 characters.",
     "titleTooLong": "Titles can be up to 150 characters.",
@@ -190,7 +211,15 @@
     "videoTooLong": "Videos can be up to {minutes} minutes long.",
     "uploadIncomplete": "Some of the video hasn't arrived yet.",
     "alreadyUploaded": "That's already uploaded.",
-    "trimFailed": "That recording couldn't be trimmed. Try again, or send it as it is."
+    "trimFailed": "That recording couldn't be trimmed. Try again, or send it as it is.",
+    "blockYourself": "You can't block yourself.",
+    "blocked": "You've blocked this person.",
+    "blockedChat": "You can't message each other while one of you is blocked.",
+    "inviteInvalid": "This invite link isn't valid or has expired.",
+    "inviteOrgOnly": "This invite link belongs to another organisation.",
+    "chatAdminsOnly": "Only the group's admins can do that.",
+    "lastChatAdmin": "A group needs at least one admin.",
+    "rateLimited": "You're doing that a bit fast. Wait a moment and try again."
   },
   "common": {
     "tryAgain": "Try again",
@@ -202,13 +231,19 @@
     "cancel": "Cancel",
     "close": "Close",
     "save": "Save",
-    "couldntSave": "Couldn't save"
+    "couldntSave": "Couldn't save",
+    "loading": "Loading"
   },
   "notFound": {
     "title": "Not found",
     "nothingHere": "There's nothing here",
     "description": "It may have been deleted, or you can't see it.",
     "goHome": "Go home"
+  },
+  "invite": {
+    "description": "You've been invited to join this server.",
+    "join": "Accept invite",
+    "open": "Open server"
   },
   "signIn": {
     "notTurnedOn": "Your organisation hasn't turned on Keston Social for you.",
@@ -302,7 +337,20 @@
     "deleteTitle": "Delete this post?",
     "deleteDescription": "It's deleted for everyone, with its replies. This can't be undone.",
     "replyingTo": "Replying to {name}",
-    "replyingToHidden": "Replying to a post you can't see"
+    "replyingToHidden": "Replying to a post you can't see",
+    "bookmark": "Bookmark",
+    "removeBookmark": "Remove bookmark",
+    "edit": "Edit",
+    "editLabel": "Edit post",
+    "titleLabel": "Title",
+    "tooOld": "This post is too old to edit",
+    "couldntEdit": "Couldn't edit that",
+    "editedAt": "Edited {time}"
+  },
+  "bookmarks": {
+    "description": "Posts you've saved for later.",
+    "none": "No bookmarks yet",
+    "noneDescription": "Tap the bookmark icon on any post to save it here."
   },
   "directory": {
     "withOutside": "Everyone at {organisation}. Find personal accounts by name or username, and people at other organisations by their email address.",
@@ -351,9 +399,10 @@
     "nicknameFor": "Nickname for {name}",
     "removeNickname": "Remove nickname",
     "more": "More",
-    "more": "More",
     "couldntNickname": "Couldn't save the nickname",
-    "theirName": "Their name: {name}"
+    "theirName": "Their name: {name}",
+    "blockedNotice": "You blocked this account",
+    "blockedDescription": "You won't see their posts or get messages from them until you unblock them."
   },
   "shorts": {
     "back": "Back to videos",
@@ -522,6 +571,25 @@
     "approve": "Approve",
     "decline": "Decline",
     "couldntAnswer": "Couldn't answer that request",
+    "invites": {
+      "title": "Invite links",
+      "create": "Create invite link",
+      "expires": "Expires after",
+      "never": "Never",
+      "h1": "1 hour",
+      "h24": "24 hours",
+      "d7": "7 days",
+      "d30": "30 days",
+      "maxUses": "Max uses (optional)",
+      "unlimited": "Unlimited",
+      "none": "No active invite links yet.",
+      "copy": "Copy link",
+      "copied": "Invite link copied",
+      "revoke": "Revoke link",
+      "usesLimited": "{uses} / {max} uses",
+      "usesUnlimited": "{uses} uses",
+      "expiresAt": "Expires {time}"
+    },
     "notify": {
       "title": "Notifications",
       "question": "What should we tell you about?",
@@ -595,6 +663,11 @@
     "autoContinueVoice": {
       "label": "Auto Continue Voice Notes",
       "helper": "When a voice message finishes, the next one straight after it plays too."
+    },
+    "blocked": {
+      "title": "Blocked accounts",
+      "description": "People you've blocked can't message you, follow you, mention you, or see your profile.",
+      "empty": "You haven't blocked anyone."
     }
   },
   "reactions": {
@@ -635,9 +708,9 @@
     "android": {
       "menu": "Tap the menu",
       "menuDescription": "The ⋮ at the top right in Chrome, or ≡ at the bottom in Samsung Internet.",
-      "add": "Tap Install app or Add to Home screen",
-      "addDescription": "In Samsung Internet, tap Add page to, then Home screen.",
-      "done": "Tap Install",
+      "add": "Tap Add to Home screen",
+      "addDescription": "In Chrome, choose Install (or Create shortcut if offered). In Samsung Internet, tap Add page to, then Home screen.",
+      "done": "Tap Install or Add",
       "doneDescription": "Keston Social is now on your home screen. Open it from there."
     }
   },

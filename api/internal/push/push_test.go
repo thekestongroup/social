@@ -76,3 +76,19 @@ func TestDeliver(t *testing.T) {
 		t.Error("410: the subscription's gone")
 	}
 }
+
+func TestPublicOnly(t *testing.T) {
+	for _, addr := range []string{
+		"127.0.0.1:443", "10.0.0.1:443", "172.16.0.1:443", "192.168.1.1:443",
+		"169.254.169.254:443", "100.64.0.1:443", "[::1]:443", "[fc00::1]:443", "[fe80::1]:443",
+	} {
+		if err := PublicOnly("", addr, nil); err == nil {
+			t.Errorf("expected %s to be blocked", addr)
+		}
+	}
+	for _, addr := range []string{"1.1.1.1:443", "[2606:4700:4700::1111]:443"} {
+		if err := PublicOnly("", addr, nil); err != nil {
+			t.Errorf("expected %s to be allowed, got %v", addr, err)
+		}
+	}
+}

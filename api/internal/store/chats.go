@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -10,13 +11,23 @@ import (
 
 // ── Chats (one-to-one and groups) ───────────────────────────────────────
 
+var ErrLastAdmin = errors.New("last admin")
+
+type ChatMember struct {
+	User
+	Role string `json:"role,omitempty"`
+}
+
 type Chat struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	IsGroup  bool      `json:"isGroup"`
-	ActiveAt time.Time `json:"activeAt"`
-	Members  []User    `json:"members"`
-	Unread   int       `json:"unread"`
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	IconMediaID *string      `json:"-"`
+	Icon        string       `json:"icon,omitempty"`
+	IsGroup     bool         `json:"isGroup"`
+	MyRole      string       `json:"myRole,omitempty"`
+	ActiveAt    time.Time    `json:"activeAt"`
+	Members     []ChatMember `json:"members"`
+	Unread      int          `json:"unread"`
 	// Up to when the other members have read it (those whose read receipts
 	// the viewer may see). Filled in by the API.
 	Reads []Read `json:"reads"`
@@ -90,7 +101,8 @@ func (s *Store) Unmuted(ctx context.Context, chatID string, userIDs []string) ([
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// CreateChat makes a chat of creator and others.
+// CreateChat makes a chat of creator and others. For group chats, creator is
+// added as an admin and everyone else as a member.
 func (s *Store) CreateChat(ctx context.Context, creator, name string, group bool, others []string) (string, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -102,27 +114,101 @@ func (s *Store) CreateChat(ctx context.Context, creator, name string, group bool
 		name, group, creator).Scan(&id); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO chat_members (chat_id, user_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING`,
-		id, append([]string{creator}, others...)); err != nil {
+	creatorRole := "member"
+	if group {
+		creatorRole = "admin"
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO chat_members (chat_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		id, creator, creatorRole); err != nil {
 		return "", err
+	}
+	if len(others) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO chat_members (chat_id, user_id, role) SELECT $1, unnest($2::uuid[]), 'member' ON CONFLICT DO NOTHING`,
+			id, others); err != nil {
+			return "", err
+		}
 	}
 	return id, tx.Commit(ctx)
 }
 
 func (s *Store) AddChatMembers(ctx context.Context, chatID string, ids []string) error {
-	_, err := s.DB.Exec(ctx, `INSERT INTO chat_members (chat_id, user_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING`,
+	_, err := s.DB.Exec(ctx, `INSERT INTO chat_members (chat_id, user_id, role) SELECT $1, unnest($2::uuid[]), 'member' ON CONFLICT DO NOTHING`,
 		chatID, ids)
 	return err
 }
 
+// ChatRole returns userID's role ("admin" or "member") in chatID.
+func (s *Store) ChatRole(ctx context.Context, chatID, userID string) (string, error) {
+	var role string
+	err := s.DB.QueryRow(ctx, `SELECT role FROM chat_members WHERE chat_id = $1 AND user_id = $2`, chatID, userID).Scan(&role)
+	return role, notFound(err)
+}
+
+// LeaveChat removes userID from chatID; if the last admin leaves a group chat,
+// the earliest remaining member is promoted to admin.
 func (s *Store) LeaveChat(ctx context.Context, chatID, userID string) error {
-	_, err := s.DB.Exec(ctx, `DELETE FROM chat_members WHERE chat_id = $1 AND user_id = $2`, chatID, userID)
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM chat_members WHERE chat_id = $1 AND user_id = $2`, chatID, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE chat_members SET role = 'admin'
+		WHERE chat_id = $1
+		  AND (SELECT is_group FROM chats WHERE id = $1)
+		  AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1 AND role = 'admin')
+		  AND user_id = (SELECT user_id FROM chat_members WHERE chat_id = $1 ORDER BY joined_at ASC LIMIT 1)`,
+		chatID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) UpdateChat(ctx context.Context, chatID string, name *string, clearIcon bool, iconMediaID *string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE chats SET
+		name = coalesce($2, name),
+		icon_media_id = CASE WHEN $3 THEN NULL WHEN $4::uuid IS NOT NULL THEN $4::uuid ELSE icon_media_id END
+		WHERE id = $1 AND is_group`,
+		chatID, name, clearIcon, iconMediaID)
 	return err
 }
 
-func (s *Store) RenameChat(ctx context.Context, chatID, name string) error {
-	_, err := s.DB.Exec(ctx, `UPDATE chats SET name = $2 WHERE id = $1 AND is_group`, chatID, name)
+func (s *Store) RemoveChatMember(ctx context.Context, chatID, targetID string) error {
+	t, err := s.DB.Exec(ctx, `DELETE FROM chat_members WHERE chat_id = $1 AND user_id = $2`, chatID, targetID)
+	if err == nil && t.RowsAffected() == 0 {
+		err = ErrNotFound
+	}
 	return err
+}
+
+// SetChatRole updates targetID's role ("admin" or "member") in a group chat,
+// refusing to demote the last remaining admin.
+func (s *Store) SetChatRole(ctx context.Context, chatID, targetID, role string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if role == "member" {
+		var otherAdmins int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_members WHERE chat_id = $1 AND role = 'admin' AND user_id <> $2`,
+			chatID, targetID).Scan(&otherAdmins); err != nil {
+			return err
+		}
+		if otherAdmins == 0 {
+			return ErrLastAdmin
+		}
+	}
+	t, err := tx.Exec(ctx, `UPDATE chat_members SET role = $3 WHERE chat_id = $1 AND user_id = $2`, chatID, targetID, role)
+	if err != nil {
+		return err
+	}
+	if t.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit(ctx)
 }
 
 // InChat: userID is in the chat.
@@ -166,7 +252,7 @@ func (s *Store) UnreadCounts(ctx context.Context, userIDs []string) (map[string]
 
 // Chats: userID's chats, most recently active first.
 func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
-	rows, err := s.DB.Query(ctx, `SELECT c.id, c.name, c.is_group, c.active_at,
+	rows, err := s.DB.Query(ctx, `SELECT c.id, c.name, c.icon_media_id, c.is_group, CASE WHEN c.is_group THEN me.role ELSE '' END, c.active_at,
 			(SELECT count(*) FROM messages m WHERE m.chat_id = c.id AND m.created_at > me.read_at AND m.author_id <> $1
 				AND m.deleted_at IS NULL),
 			coalesce(me.closed_at >= c.active_at, false), `+mutedColumns+`
@@ -177,7 +263,7 @@ func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 	}
 	chats, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Chat, error) {
 		var c Chat
-		err := r.Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt, &c.Unread, &c.Closed, &c.MutedUntil, &c.MutedForever)
+		err := r.Scan(&c.ID, &c.Name, &c.IconMediaID, &c.IsGroup, &c.MyRole, &c.ActiveAt, &c.Unread, &c.Closed, &c.MutedUntil, &c.MutedForever)
 		return c, err
 	})
 	if err != nil {
@@ -193,9 +279,9 @@ func (s *Store) Chats(ctx context.Context, userID string) ([]Chat, error) {
 
 func (s *Store) Chat(ctx context.Context, chatID, userID string) (*Chat, error) {
 	var c Chat
-	err := s.DB.QueryRow(ctx, `SELECT c.id, c.name, c.is_group, c.active_at, `+mutedColumns+` FROM chats c
+	err := s.DB.QueryRow(ctx, `SELECT c.id, c.name, c.icon_media_id, c.is_group, CASE WHEN c.is_group THEN me.role ELSE '' END, c.active_at, `+mutedColumns+` FROM chats c
 		JOIN chat_members me ON me.chat_id = c.id AND me.user_id = $2 WHERE c.id = $1`, chatID, userID).
-		Scan(&c.ID, &c.Name, &c.IsGroup, &c.ActiveAt, &c.MutedUntil, &c.MutedForever)
+		Scan(&c.ID, &c.Name, &c.IconMediaID, &c.IsGroup, &c.MyRole, &c.ActiveAt, &c.MutedUntil, &c.MutedForever)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -203,10 +289,23 @@ func (s *Store) Chat(ctx context.Context, chatID, userID string) (*Chat, error) 
 }
 
 func (s *Store) fillChat(ctx context.Context, c *Chat) error {
-	members, err := scanUsers(s.DB.Query(ctx, `SELECT `+userColumns+` FROM chat_members m
+	rows, err := s.DB.Query(ctx, `SELECT `+userColumns+`, CASE WHEN c.is_group THEN m.role ELSE '' END FROM chat_members m
+		JOIN chats c ON c.id = m.chat_id
 		JOIN users u ON u.id = m.user_id JOIN organisations o ON o.id = u.organisation_id
-		WHERE m.chat_id = $1 ORDER BY m.joined_at`, c.ID))
+		WHERE m.chat_id = $1 ORDER BY m.joined_at`, c.ID)
 	if err != nil {
+		return err
+	}
+	members := []ChatMember{}
+	for rows.Next() {
+		var m ChatMember
+		if err := scanUserInto(rows, &m.User, &m.Role); err != nil {
+			rows.Close()
+			return err
+		}
+		members = append(members, m)
+	}
+	if err := rows.Err(); err != nil {
 		return err
 	}
 	c.Members = members

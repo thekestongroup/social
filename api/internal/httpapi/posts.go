@@ -176,6 +176,67 @@ func (a *API) post(w http.ResponseWriter, r *http.Request, c *caller) {
 	writeJSON(w, http.StatusOK, map[string]any{"post": a.linkPost(r.Context(), c.user.ID, p), "replies": a.linkPosts(r.Context(), c.user.ID, replies)})
 }
 
+func (a *API) editPost(w http.ResponseWriter, r *http.Request, c *caller) {
+	p, err := a.st.Post(r.Context(), c.viewer(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if p.Author.ID != c.user.ID {
+		forbidden(w, "editOwnPosts", "You can only edit your own posts.")
+		return
+	}
+	if !c.user.Abilities.Edit {
+		forbidden(w, "editNotAllowedPosts", "Your organisation doesn't let you edit posts.")
+		return
+	}
+	if !c.user.Abilities.CanEditNow(p.CreatedAt, time.Now()) {
+		forbidden(w, "editTooLatePost", "It's too late to edit this post.")
+		return
+	}
+	var in struct {
+		Title *string `json:"title"`
+		Body  string  `json:"body"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	body := strings.TrimSpace(in.Body)
+	title := p.Title
+	if in.Title != nil {
+		title = strings.TrimSpace(*in.Title)
+	}
+	if utf8.RuneCountInString(body) > 2000 {
+		invalid(w, "postTooLong", "Posts can be up to 2,000 characters.")
+		return
+	}
+	if utf8.RuneCountInString(title) > 150 {
+		invalid(w, "titleTooLong", "Titles can be up to 150 characters.")
+		return
+	}
+	var list []attachment
+	_ = json.Unmarshal(p.Attachments, &list)
+	if p.Kind == "post" && body == "" && len(list) == 0 {
+		invalid(w, "empty", "Write something or attach something.")
+		return
+	}
+	if p.Kind == "video" && title == "" {
+		invalid(w, "videoTitle", "Give the video a title.")
+		return
+	}
+	combined := title + "\n" + body
+	if err := a.st.EditPost(r.Context(), p.ID, title, body, a.mentions(r.Context(), c, combined), text.Tags(combined)); err != nil {
+		storeError(w, r, err)
+		return
+	}
+	updated, err := a.st.Post(r.Context(), c.viewer(), p.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.linkPost(r.Context(), c.user.ID, updated))
+}
+
 func (a *API) deletePost(w http.ResponseWriter, r *http.Request, c *caller) {
 	author, _, err := a.st.PostAuthor(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -247,6 +308,34 @@ func (a *API) like(w http.ResponseWriter, r *http.Request, c *caller) {
 	writeJSON(w, http.StatusOK, map[string]any{"likes": p.Likes, "liked": p.Liked})
 }
 
+func (a *API) bookmark(w http.ResponseWriter, r *http.Request, c *caller) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	p, err := a.st.Post(r.Context(), c.viewer(), r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if err := a.st.Bookmark(r.Context(), p.ID, c.user.ID, in.On); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bookmarked": in.On})
+}
+
+func (a *API) bookmarks(w http.ResponseWriter, r *http.Request, c *caller) {
+	list, err := a.st.BookmarkedPosts(r.Context(), c.viewer(), before(r), limit(r, 30, 50))
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.linkPosts(r.Context(), c.user.ID, list))
+}
+
 // ── Uploads ─────────────────────────────────────────────────────────────
 
 // What may be uploaded, and how big. Requests through Cloudflare are capped
@@ -316,6 +405,57 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 			}
 		}
 	}
+	var imgWidth, imgHeight int
+	if kind == "image" {
+		raw, err := media.ReadAllMax(body, max)
+		if err != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) || errors.Is(err, media.ErrTooBig) {
+				problem(w, http.StatusRequestEntityTooLarge, "too_large", "fileTooBig", fmt.Sprintf("Files can be up to %d MB.", max>>20), map[string]any{"mb": max >> 20})
+				return
+			}
+			serverError(w, r, err)
+			return
+		}
+		if len(raw) == 0 {
+			invalid(w, "fileEmpty", "That file is empty.")
+			return
+		}
+		clean, cleanCT, wpx, hpx, err := media.StripImageMetadata(raw)
+		if err != nil {
+			if errors.Is(err, media.ErrTooBig) {
+				problem(w, http.StatusRequestEntityTooLarge, "too_large", "fileTooBig", fmt.Sprintf("Files can be up to %d MB.", max>>20), map[string]any{"mb": max >> 20})
+				return
+			}
+			invalid(w, "fileType", "That type of file isn't supported.")
+			return
+		}
+		ct = cleanCT
+		imgWidth, imgHeight = wpx, hpx
+		body = bytes.NewReader(clean)
+	} else {
+		head := make([]byte, 512)
+		n, err := io.ReadFull(body, head)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				problem(w, http.StatusRequestEntityTooLarge, "too_large", "fileTooBig", fmt.Sprintf("Files can be up to %d MB.", max>>20), map[string]any{"mb": max >> 20})
+				return
+			}
+			serverError(w, r, err)
+			return
+		}
+		head = head[:n]
+		if n == 0 {
+			invalid(w, "fileEmpty", "That file is empty.")
+			return
+		}
+		if !media.SniffNonHTML(head) {
+			invalid(w, "fileType", "That type of file isn't supported.")
+			return
+		}
+		body = io.MultiReader(bytes.NewReader(head), body)
+	}
 	m := &store.Media{OwnerID: c.user.ID, Kind: kind, ContentType: ct, Duration: duration}
 	if kind == "video" {
 		// Processed after (internal/worker); it plays as it is until then.
@@ -345,7 +485,11 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, c *caller) {
 		return
 	}
 	if kind == "image" {
-		m.Width, m.Height = media.Dimensions(counted.head)
+		if imgWidth > 0 && imgHeight > 0 {
+			m.Width, m.Height = imgWidth, imgHeight
+		} else {
+			m.Width, m.Height = media.Dimensions(counted.head)
+		}
 	}
 	if _, err := a.st.DB.Exec(r.Context(), `UPDATE media SET size = $2, width = nullif($3, 0), height = nullif($4, 0) WHERE id = $1`,
 		m.ID, counted.n, m.Width, m.Height); err != nil {

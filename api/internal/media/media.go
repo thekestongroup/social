@@ -158,10 +158,11 @@ func (a *azureStore) Assemble(ctx context.Context, key, contentType string, coun
 func (a *azureStore) DropParts(context.Context, string, int) error { return nil }
 
 // Source: a read-only link signed with a user delegation key (the app's
-// managed identity can make one), good for six hours.
+// managed identity can make one), good for nine hours (longer than the
+// worker's 8-hour job timeout).
 func (a *azureStore) Source(ctx context.Context, key string) (string, error) {
 	now := time.Now().UTC().Add(-5 * time.Minute)
-	exp := now.Add(6 * time.Hour)
+	exp := now.Add(9 * time.Hour)
 	cred, err := a.c.ServiceClient().GetUserDelegationCredential(ctx, service.KeyInfo{
 		Start: to.Ptr(now.Format(sas.TimeFormat)), Expiry: to.Ptr(exp.Format(sas.TimeFormat)),
 	}, nil)

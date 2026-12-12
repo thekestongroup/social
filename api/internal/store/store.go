@@ -89,15 +89,23 @@ type User struct {
 }
 
 const userColumns = `u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.email, u.picture, o.name, o.personal,
-	u.can_edit, u.edit_window, o.personal OR u.outside, o.personal OR u.public, u.emails, u.org_presence, u.org_receipts,
+	o.personal OR u.can_edit, CASE WHEN o.personal THEN '15m' ELSE u.edit_window END, o.personal OR u.outside, o.personal OR u.public, u.emails, u.org_presence, u.org_receipts,
 	u.last_seen, u.read_receipts, NOT o.personal AND u.limit_reactions, u.reaction_set`
+
+func scanUserInto(row interface{ Scan(dest ...any) error }, u *User, extra ...any) error {
+	dest := []any{
+		&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
+		&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &u.Abilities.Emails,
+		&u.Abilities.Presence, &u.Abilities.Receipts, &u.LastSeen, &u.ReadReceipts,
+		&u.Abilities.LimitReactions, &u.Abilities.ReactionSet,
+	}
+	dest = append(dest, extra...)
+	return row.Scan(dest...)
+}
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.OrganisationID, &u.Name, &u.Handle, &u.Email, &u.Picture, &u.Organisation, &u.Personal,
-		&u.Abilities.Edit, &u.Abilities.EditWindow, &u.Abilities.Outside, &u.Abilities.Public, &u.Abilities.Emails,
-		&u.Abilities.Presence, &u.Abilities.Receipts, &u.LastSeen, &u.ReadReceipts,
-		&u.Abilities.LimitReactions, &u.Abilities.ReactionSet)
+	err := scanUserInto(row, &u)
 	return &u, notFound(err)
 }
 
@@ -211,25 +219,34 @@ func (s *Store) User(ctx context.Context, id string) (*User, error) {
 //     address only.
 //
 // Never by part of an address, so addresses can't be guessed letter by letter.
-func (s *Store) SearchPeople(ctx context.Context, me *User, q string, limit int) ([]User, error) {
-	// Anyone can be found by @username or by their exact email address
-	// (with or without an @ in front: "@ben" or "@ben@example.com").
+func (s *Store) SearchPeople(ctx context.Context, me *User, q string, nicknameIDs []string, limit int) ([]User, error) {
+	// Anyone can be found by @username, their exact email address, or a
+	// nickname set for them (with or without an @ in front: "@ben").
 	q = strings.TrimPrefix(strings.TrimSpace(q), "@")
+	if nicknameIDs == nil {
+		nicknameIDs = []string{}
+	}
 	return scanUsers(s.DB.Query(ctx, `SELECT `+userColumns+` FROM users u JOIN organisations o ON o.id = u.organisation_id
-		WHERE u.id <> $1 AND (
-			-- Colleagues: everyone, or by name, username or exact email.
+		WHERE u.id <> $1
+		AND NOT EXISTS (SELECT 1 FROM user_blocks ub
+			WHERE (ub.blocker_id = $1 AND ub.blocked_id = u.id) OR (ub.blocker_id = u.id AND ub.blocked_id = $1))
+		AND (
+			-- Colleagues: everyone, or by name, username, exact email or caller's nickname.
 			(NOT o.personal AND u.organisation_id = $2 AND ($4 = '' OR lower(u.name) LIKE '%' || lower($4) || '%'
-				OR u.handle LIKE lower($4) || '%' OR lower(u.email) = lower($4)))
-			-- Personal accounts: by name, username or exact email.
+				OR u.handle LIKE lower($4) || '%' OR lower(u.email) = lower($4) OR u.id = ANY($7::uuid[])))
+			-- Personal accounts: by name, username, exact email or caller's nickname.
 			OR (o.personal AND $4 <> '' AND ($5 OR $3)
-				AND (lower(u.name) LIKE '%' || lower($4) || '%' OR u.handle LIKE lower($4) || '%' OR lower(u.email) = lower($4)))
-			-- Other organisations, if both of them may: by username or exact email.
+				AND (lower(u.name) LIKE '%' || lower($4) || '%' OR u.handle LIKE lower($4) || '%'
+					OR lower(u.email) = lower($4) OR u.id = ANY($7::uuid[])))
+			-- Other organisations, if both of them may: by username, exact email or caller's nickname.
 			OR (NOT o.personal AND u.organisation_id <> $2 AND $3 AND u.outside AND $4 <> ''
-				AND ((u.handle <> '' AND u.handle LIKE lower($4) || '%') OR lower(u.email) = lower($4)))
+				AND ((u.handle <> '' AND u.handle LIKE lower($4) || '%') OR lower(u.email) = lower($4)
+					OR u.id = ANY($7::uuid[])))
 		)
-		-- An exact username or email first, then colleagues, then by name.
-		ORDER BY (u.handle = lower($4) OR lower(u.email) = lower($4)) DESC, u.organisation_id = $2 DESC, u.name LIMIT $6`,
-		me.ID, me.OrganisationID, me.Abilities.Outside, q, me.Personal, limit))
+		-- An exact username, email or nickname match first, then colleagues, then by name.
+		ORDER BY (u.handle = lower($4) OR lower(u.email) = lower($4) OR u.id = ANY($7::uuid[])) DESC,
+			u.organisation_id = $2 DESC, u.name LIMIT $6`,
+		me.ID, me.OrganisationID, me.Abilities.Outside, q, me.Personal, limit, nicknameIDs))
 }
 
 // ShowEmailTo: u's address is shown to viewer (whose organisation is org,

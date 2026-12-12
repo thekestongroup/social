@@ -9,12 +9,16 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"sync"
+	"syscall"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
+	"github.com/thekestongroup/social/api/internal/netutil"
 	"github.com/thekestongroup/social/api/internal/store"
 )
 
@@ -59,12 +63,29 @@ type Sender struct {
 	client  *http.Client
 }
 
+// PublicOnly blocks dialing loopback, private, link-local, CGNAT, or
+// multicast addresses so user-supplied push endpoints cannot probe internal
+// services.
+func PublicOnly(network, address string, c syscall.RawConn) error {
+	return netutil.PublicOnly(network, address, c)
+}
+
 // New: nil (nothing's sent) without keys.
 func New(st *store.Store, public, private, subject string) *Sender {
 	if public == "" || private == "" {
 		return nil
 	}
-	return &Sender{st: st, public: public, private: private, subject: subject, client: &http.Client{Timeout: 15 * time.Second}}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			Proxy:       nil,
+			DialContext: (&net.Dialer{Timeout: 5 * time.Second, Control: PublicOnly}).DialContext,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return &Sender{st: st, public: public, private: private, subject: subject, client: client}
 }
 
 // PublicKey: for the app to subscribe with ("" without keys).
@@ -116,37 +137,45 @@ func (s *Sender) send(userIDs []string, n Notification, still func(context.Conte
 }
 
 func (s *Sender) sendAll(userIDs []string, n Notification, still func(context.Context, []string) ([]string, error)) {
-	{
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if still != nil {
-			ids, err := still(ctx, userIDs)
-			if err != nil {
-				slog.Warn("push unread", "error", err)
-				return
-			}
-			userIDs = ids
-		}
-		if len(userIDs) == 0 {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if still != nil {
+		ids, err := still(ctx, userIDs)
+		if err != nil {
+			slog.Warn("push unread", "error", err)
 			return
 		}
-		subs, err := s.st.PushTargets(ctx, userIDs)
-		if err != nil {
-			slog.Warn("push targets", "error", err)
-			return
-		}
-		unread, err := s.st.UnreadCounts(ctx, userIDs)
-		if err != nil {
-			slog.Warn("push unread counts", "error", err)
-		}
-		for _, sub := range subs {
-			n.Badge = unread[sub.UserID]
-			payload, _ := json.Marshal(n)
+		userIDs = ids
+	}
+	if len(userIDs) == 0 {
+		return
+	}
+	subs, err := s.st.PushTargets(ctx, userIDs)
+	if err != nil {
+		slog.Warn("push targets", "error", err)
+		return
+	}
+	unread, err := s.st.UnreadCounts(ctx, userIDs)
+	if err != nil {
+		slog.Warn("push unread counts", "error", err)
+	}
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for _, sub := range subs {
+		msg := n
+		msg.Badge = unread[sub.UserID]
+		payload, _ := json.Marshal(msg)
+		wg.Add(1)
+		go func(sub store.PushSubscription, payload []byte) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 			if gone := s.deliver(ctx, sub, payload); gone {
 				_ = s.st.DeletePush(ctx, sub.Endpoint, "")
 			}
-		}
+		}(sub, payload)
 	}
+	wg.Wait()
 }
 
 // deliver: sends one, encrypted for the device and signed with the VAPID

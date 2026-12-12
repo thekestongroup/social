@@ -1,14 +1,15 @@
 <script setup lang="ts">
 // A post in the feed (or a video or Short): who, when, what, and likes and
 // replies.
-import { Globe, Heart, Link2, MessageCircle, Repeat2, Trash2, Users } from '@lucide/vue'
-import { Avatar, Button, Card, ConfirmDialog, Menu, RelativeTime, Tooltip, useNotifications, EmojiText } from '@thekestongroup/ui'
+import { Bookmark, Globe, Heart, Link2, MessageCircle, Pencil, Repeat2, Trash2, Users } from '@lucide/vue'
+import { Avatar, Button, Card, ConfirmDialog, Input, InputTextArea, Menu, RelativeTime, Tooltip, formatDateTime, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count, me } from '../lib/session'
 import PersonMenu from './PersonMenu.vue'
 import Attachments from './Attachments.vue'
+import LinkPreview from './LinkPreview.vue'
 import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
 import RichText from './RichText.vue'
@@ -26,7 +27,7 @@ const props = defineProps<{
   /** Under its video (a video's page): no title or video of its own. */
   underVideo?: boolean
 }>()
-const emit = defineEmits<{ deleted: [id: string] }>()
+const emit = defineEmits<{ deleted: [id: string]; unbookmarked: [id: string] }>()
 const { notify } = useNotifications()
 const reposts = useReposts()
 
@@ -36,6 +37,19 @@ const outsider = computed(() => !props.post.author.personal && props.post.author
 // Reactions: on replies (the comments under a post).
 function setReactions(r: NonNullable<Post['reactions']>) {
   props.post.reactions = r
+}
+
+async function bookmark() {
+  const p = props.post
+  const on = !p.bookmarked
+  p.bookmarked = on
+  try {
+    const res = await api.bookmark(p.id, on)
+    p.bookmarked = res.bookmarked
+    if (!res.bookmarked) emit('unbookmarked', p.id)
+  } catch {
+    p.bookmarked = !on
+  }
 }
 
 async function like() {
@@ -67,17 +81,66 @@ async function remove() {
   }
 }
 
-const more = computed(() => [
-  {
-    label: t('posts.copyLink'),
-    icon: Link2,
-    onSelect: async () => {
-      await navigator.clipboard.writeText(`${location.origin}/posts/${props.post.id}`)
-      notify({ type: 'success', title: t('posts.linkCopied'), compact: true })
+const editing = ref(false)
+const savingEdit = ref(false)
+const draftBody = ref('')
+const draftTitle = ref('')
+function tooOld(p: Post) {
+  const window = me.value?.can.editWindow ?? 0
+  return window > 0 && Date.now() - new Date(p.createdAt).getTime() > window * 1000
+}
+function startEdit() {
+  draftBody.value = props.post.body
+  draftTitle.value = props.post.title ?? ''
+  editing.value = true
+}
+function editKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    editing.value = false
+  } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+    e.preventDefault()
+    void saveEdit()
+  }
+}
+async function saveEdit() {
+  if (savingEdit.value) return
+  savingEdit.value = true
+  try {
+    const updated = await api.editPost(props.post.id, draftBody.value, props.post.kind === 'video' ? draftTitle.value : undefined)
+    Object.assign(props.post, updated)
+    editing.value = false
+  } catch (e) {
+    notify({ type: 'error', title: t('posts.couldntEdit'), description: e instanceof Error ? e.message : String(e) })
+  } finally {
+    savingEdit.value = false
+  }
+}
+
+const more = computed(() => {
+  const items: { label: string; icon: typeof Link2; disabled?: boolean; hint?: string; onSelect: () => void | Promise<void> }[] = [
+    {
+      label: t('posts.copyLink'),
+      icon: Link2,
+      onSelect: async () => {
+        await navigator.clipboard.writeText(`${location.origin}/posts/${props.post.id}`)
+        notify({ type: 'success', title: t('posts.linkCopied'), compact: true })
+      },
     },
-  },
-  ...(mine.value ? [{ label: t('common.delete'), icon: Trash2, onSelect: () => (confirming.value = true) }] : []),
-])
+  ]
+  if (mine.value && me.value?.can.edit) {
+    const old = tooOld(props.post)
+    items.push({
+      label: t('posts.edit'),
+      icon: Pencil,
+      disabled: old,
+      hint: old ? t('posts.tooOld') : undefined,
+      onSelect: startEdit,
+    })
+  }
+  if (mine.value) items.push({ label: t('common.delete'), icon: Trash2, onSelect: () => { confirming.value = true } })
+  return items
+})
 
 // Anywhere on the card (but its links, buttons and media) opens the post and
 // its replies. The time is the keyboard's way there.
@@ -119,6 +182,9 @@ function open(e: MouseEvent) {
               <RelativeTime :date="post.createdAt" />
             </RouterLink>
             <RelativeTime v-else :date="post.createdAt" />
+            <Tooltip v-if="post.editedAt" :text="t('posts.editedAt', { time: formatDateTime(post.editedAt) })">
+              <span tabindex="0" class="cursor-default" :title="t('posts.editedAt', { time: formatDateTime(post.editedAt) })">{{ t('messages.edited') }}</span>
+            </Tooltip>
             <Tooltip :text="post.public ? t('posts.publicHint') : t('posts.organisationHint', { organisation: me?.organisation.name ?? '' })">
               <component :is="post.public ? Globe : Users" class="size-3.5" :aria-label="post.public ? t('home.public') : t('posts.organisationOnly')" />
             </Tooltip>
@@ -137,8 +203,19 @@ function open(e: MouseEvent) {
         </i18n-t>
         <template v-else>{{ t('posts.replyingToHidden') }}</template>
       </p>
-      <h2 v-if="post.title && !underVideo" class="text-lg font-bold"><RichText :text="post.title" :mentions="post.mentions" /></h2>
-      <p v-if="post.body" class="break-words whitespace-pre-wrap"><RichText :text="post.body" :mentions="post.mentions" /></p>
+      <form v-if="editing" class="flex flex-col gap-2" @click.stop @submit.prevent="saveEdit">
+        <Input v-if="post.kind === 'video'" v-model="draftTitle" :label="t('posts.titleLabel')" :max-length="150" />
+        <InputTextArea v-model="draftBody" :label="t('posts.editLabel')" hide-label :rows="3" :max-length="2000" @keydown="editKey" />
+        <div class="flex justify-end gap-2">
+          <Button size="sm" type="button" @click="editing = false">{{ t('common.cancel') }}</Button>
+          <Button size="sm" variant="primary" type="submit" :disabled="savingEdit">{{ t('common.save') }}</Button>
+        </div>
+      </form>
+      <template v-else>
+        <h2 v-if="post.title && !underVideo" class="text-lg font-bold"><RichText :text="post.title" :mentions="post.mentions" /></h2>
+        <p v-if="post.body" class="break-words whitespace-pre-wrap"><RichText :text="post.body" :mentions="post.mentions" /></p>
+        <LinkPreview v-if="post.body && !underVideo" :text="post.body" />
+      </template>
       <Attachments v-if="!underVideo" :items="post.attachments" />
     </div>
     <template #footer>
@@ -169,6 +246,17 @@ function open(e: MouseEvent) {
         :react="(emoji, on) => api.reactToPost(post.id, emoji, on)"
         @update:reactions="setReactions"
       />
+      <Button
+        variant="ghost"
+        size="sm"
+        class="ml-auto"
+        :class="post.bookmarked && 'text-accent-fg'"
+        :aria-pressed="!!post.bookmarked"
+        :aria-label="post.bookmarked ? t('posts.removeBookmark') : t('posts.bookmark')"
+        @click.stop="bookmark"
+      >
+        <Bookmark class="size-4" :fill="post.bookmarked ? 'currentColor' : 'none'" aria-hidden="true" />
+      </Button>
     </template>
     <ConfirmDialog
       v-model:open="confirming"

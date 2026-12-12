@@ -2,12 +2,13 @@
 // Messages in a chat or a channel, oldest at the top. The list stays at the
 // bottom as messages arrive, unless you've scrolled up to read.
 import { Check, CheckCheck, Copy, CornerUpLeft, Link2, Pencil, Reply, Smile, Trash2 } from '@lucide/vue'
-import { Avatar, Button, ConfirmDialog, ContextMenu, Emoji, EmojiPicker, InputRichText, Menu, RelativeTime, useNotifications, type ContextMenuItem, EmojiText } from '@thekestongroup/ui'
+import { Avatar, Button, ConfirmDialog, ContextMenu, Emoji, EmojiPicker, InputRichText, Menu, RelativeTime, Tooltip, formatDateTime, useNotifications, type ContextMenuItem, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { api, type Message, type Read, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
+import LinkPreview from './LinkPreview.vue'
 import PersonMenu from './PersonMenu.vue'
 import ReactionPicker from './ReactionPicker.vue'
 import { doubleTapReaction, limitedTo, loadFavourites, quickReactions, setDoubleTapReaction, used } from '../lib/reactions'
@@ -197,6 +198,7 @@ watch(list, (el) => {
   grows = new ResizeObserver(() => {
     if (atBottom) el.scrollTop = el.scrollHeight
   })
+  grows.observe(el)
   watchAll()
 })
 // Each message (observing one twice does nothing): new ones as they come.
@@ -451,7 +453,8 @@ function startsGroup(i: number) {
             <span v-if="m.replyTo.deleted" class="truncate italic">{{ t('messages.wasDeleted') }}</span>
             <span v-else class="truncate"><EmojiText :text="m.replyTo.body || t('messages.attachment')" :jumbo="false" /></span>
           </button>
-          <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" jumbo /><span v-if="m.editedAt" class="ml-1 text-xs text-ink/65">{{ t('messages.edited') }}</span></p>
+          <p v-if="m.body" class="text-sm break-words whitespace-pre-wrap"><RichText :text="m.body" :mentions="m.mentions" jumbo /><Tooltip v-if="m.editedAt" :text="t('posts.editedAt', { time: formatDateTime(m.editedAt) })"><span tabindex="0" class="ml-1 cursor-default text-xs text-ink/65" :title="t('posts.editedAt', { time: formatDateTime(m.editedAt) })">{{ t('messages.edited') }}</span></Tooltip></p>
+          <LinkPreview v-if="m.body" :text="m.body" compact />
           <Attachments :items="m.attachments" :message="m" :group="group || !!m.channelId" compact />
           <!-- The first reaction grows the message's space smoothly (and the
                last shrinks it), so the messages below don't jump. -->

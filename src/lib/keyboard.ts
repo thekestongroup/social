@@ -8,11 +8,13 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 export function useKeyboard() {
   const phone = ref(false)
   const inset = ref(0)
+  const viewportHeight = ref<number | null>(null)
   const query = window.matchMedia('(pointer: coarse) and (max-width: 767px)')
   const update = () => {
     phone.value = query.matches
     const vv = window.visualViewport
     inset.value = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0
+    viewportHeight.value = vv && inset.value > 0 ? Math.round(vv.height) : null
   }
   onMounted(() => {
     update()
@@ -25,5 +27,5 @@ export function useKeyboard() {
     window.visualViewport?.removeEventListener('resize', update)
     window.visualViewport?.removeEventListener('scroll', update)
   })
-  return { phone, inset }
+  return { phone, inset, viewportHeight }
 }
