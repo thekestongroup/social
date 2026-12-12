@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Watch: Shorts and Videos on one page, a tab each (in the address, so a
-// link or Back opens the right one).
+// Watch: Videos and Shorts on one page, a tab each (in the address, so a
+// link or Back opens the right one). Videos first: they're what we want
+// people watching; Shorts are second.
 import { Upload } from '@lucide/vue'
 import { PageHeader, Tabs } from '@thekestongroup/ui'
 import { computed, ref } from 'vue'
@@ -14,7 +15,7 @@ const { t } = useI18n()
 const router = useRouter()
 
 const tab = computed({
-  get: () => (props.tab === 'videos' ? 'videos' : 'shorts'),
+  get: () => (props.tab === 'shorts' ? 'shorts' : 'videos'),
   set: (v: string) => void router.replace(`/watch/${v}`),
 })
 const page = ref<{ upload(): void }>()
@@ -24,18 +25,18 @@ const page = ref<{ upload(): void }>()
   <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:gap-6 sm:p-6">
     <PageHeader
       :title="t('titles.watch')"
-      :toolbar="[{ label: tab === 'shorts' ? t('shorts.post') : t('videos.post'), icon: Upload, onSelect: () => page?.upload() }]"
+      :toolbar="[{ label: tab === 'videos' ? t('videos.post') : t('shorts.post'), icon: Upload, onSelect: () => page?.upload() }]"
     />
     <Tabs
       v-model="tab"
       bleed
       :label="t('watch.which')"
       :tabs="[
-        { value: 'shorts', label: t('titles.shorts') },
         { value: 'videos', label: t('titles.videos') },
+        { value: 'shorts', label: t('titles.shorts') },
       ]"
     />
-    <Shorts v-if="tab === 'shorts'" ref="page" embedded />
-    <Videos v-else ref="page" embedded />
+    <Videos v-if="tab === 'videos'" ref="page" embedded />
+    <Shorts v-else ref="page" embedded />
   </div>
 </template>

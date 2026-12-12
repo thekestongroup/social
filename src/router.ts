@@ -24,7 +24,7 @@ export const router = createRouter({
       children: [
         { path: '', component: () => import('./pages/Home.vue'), meta: { title: 'titles.home' } },
         { path: 'posts/:id', component: () => import('./pages/PostPage.vue'), props: true, meta: { title: 'titles.post' } },
-        // Shorts and Videos: one Watch page, a tab each (the old addresses go to their tab).
+        // Videos and Shorts: one Watch page (Videos first), a tab each (the old addresses go to their tab).
         { path: 'watch/:tab(shorts|videos)?', component: () => import('./pages/Watch.vue'), props: true, meta: { title: 'titles.watch' } },
         { path: 'shorts', redirect: '/watch/shorts' },
         { path: 'videos', redirect: '/watch/videos' },
