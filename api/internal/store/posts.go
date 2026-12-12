@@ -23,10 +23,10 @@ type Post struct {
 	// Whose post it replies to ("Replying to @ben"), when the viewer may
 	// see that post.
 	ReplyingTo *ReplyingTo `json:"replyingTo,omitempty"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	Likes       int             `json:"likes"`
-	Liked       bool            `json:"liked"`
-	Replies     int             `json:"replies"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	Likes      int         `json:"likes"`
+	Liked      bool        `json:"liked"`
+	Replies    int         `json:"replies"`
 	// Who it mentions (IDs, then filled in by the API).
 	MentionIDs []string `json:"-"`
 	Mentions   []User   `json:"mentions"`
@@ -49,8 +49,30 @@ type Viewer struct {
 
 // visible: posts from the viewer's organisation, and public ones if they may
 // see those. $1 is the viewer, $2 their organisation, $3 whether they see
-// public posts.
-const visible = `p.deleted_at IS NULL AND (p.organisation_id = $2 OR (p.public AND $3))`
+// public posts. A video or Short still being processed isn't live yet: only
+// its author sees it (they're told when it's live).
+const visible = `p.deleted_at IS NULL AND (p.organisation_id = $2 OR (p.public AND $3))
+	AND (p.author_id = $1 OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.attachments) pa
+		JOIN media pm ON pm.id::text = pa->>'mediaId' WHERE pm.status = 'processing'))`
+
+// LivePost: a post whose video has just finished processing, for telling
+// its author it's live.
+type LivePost struct {
+	ID, Kind, Title, Body, AuthorID string
+}
+
+// PostsUsingMedia: the posts with mediaID attached (normally one).
+func (s *Store) PostsUsingMedia(ctx context.Context, mediaID string) ([]LivePost, error) {
+	rows, err := s.DB.Query(ctx, `SELECT id, kind, coalesce(title, ''), body, author_id FROM posts
+		WHERE deleted_at IS NULL AND attachments @> jsonb_build_array(jsonb_build_object('mediaId', $1::text))`, mediaID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (LivePost, error) {
+		var p LivePost
+		return p, r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.AuthorID)
+	})
+}
 
 const postColumns = `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at, p.mentions::text[],
 	(SELECT count(*) FROM post_likes l WHERE l.post_id = p.id),

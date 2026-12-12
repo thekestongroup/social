@@ -130,6 +130,9 @@ async function show(n) {
     } else if (n.kind === 'reply' && w.repliedIn) {
       title = fill(w.repliedIn, { name: n.from, where: n.where })
       body = text
+    } else if (n.kind === 'live' && w.videoLive) {
+      title = n.attachment === 'short' ? w.shortLive : w.videoLive
+      body = n.text || w.tapToWatch
     } else if (n.kind === 'reaction' && w.reacted) {
       title = fill(w.reacted, { name: n.from, emoji: n.emoji })
       body = text

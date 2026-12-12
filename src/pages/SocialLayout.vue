@@ -48,6 +48,11 @@ function bellItem(n: SocialNotification): NotificationInput {
     case 'reply':
       title = d.where ? t('notifications.words.repliedIn', { name: d.from, where: d.where }) : t('notifications.words.replied', { name: d.from })
       break
+    case 'live':
+      // Your video (or Short) has finished processing: everyone can see it now.
+      title = d.attachment === 'short' ? t('notifications.words.shortLive') : t('notifications.words.videoLive')
+      description = d.text || t('notifications.words.tapToWatch')
+      break
     default:
       title = t('notifications.words.reacted', { name: d.from, emoji: d.emoji ?? '' })
   }
@@ -201,6 +206,9 @@ onMounted(async () => {
     mentionedIn: t('notifications.words.mentionedIn'),
     repliedIn: t('notifications.words.repliedIn'),
     reacted: t('notifications.words.reacted'),
+    videoLive: t('notifications.words.videoLive'),
+    shortLive: t('notifications.words.shortLive'),
+    tapToWatch: t('notifications.words.tapToWatch'),
     attachments: {
       picture: t('notifications.words.picture'),
       video: t('notifications.words.video'),

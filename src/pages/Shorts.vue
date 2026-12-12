@@ -1,12 +1,11 @@
 <script setup lang="ts">
 // Shorts: short vertical videos, one screen each. The one in view plays.
 import { loadMedia } from '../lib/dataSaver'
-import { Clapperboard, Coffee, Heart, MessageCircle, Upload } from '@lucide/vue'
+import { Clapperboard, Coffee, Heart, MessageCircle } from '@lucide/vue'
 import { AsyncState, Avatar, Button, PageHeader, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { breakDue, tookBreak } from '../lib/screenTime'
 import { RouterLink } from 'vue-router'
-import UploadVideo from '../components/UploadVideo.vue'
 import VideoPlayer from '../components/VideoPlayer.vue'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count } from '../lib/session'
@@ -18,9 +17,8 @@ const { t } = useI18n()
 const shorts = ref<Post[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
-const uploading = ref(false)
-// In the Watch page (its tab): no title or upload button of its own; the
-// Watch page's upload button calls upload().
+// In the Watch page (its tab): no title of its own. Uploading is the Watch
+// page's; it adds what you post with added().
 defineProps<{ embedded?: boolean }>()
 const list = ref<HTMLElement>()
 let observer: IntersectionObserver | undefined
@@ -121,7 +119,7 @@ function keepWatching(b: { at: number }) {
   current.value = undefined
   list.value?.querySelector<HTMLElement>(`[data-short="${b.at}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
-defineExpose({ upload: () => (uploading.value = true) })
+defineExpose({ added: posted })
 
 async function like(p: Post) {
   const on = !p.liked
@@ -137,7 +135,7 @@ async function posted(p: Post) {
 
 <template>
   <div :class="['mx-auto flex w-full max-w-md flex-col gap-4', !embedded && 'p-4 sm:p-6']">
-    <PageHeader v-if="!embedded" :title="t('titles.shorts')" :toolbar="[{ label: t('shorts.post'), icon: Upload, onSelect: () => (uploading = true) }]" />
+    <PageHeader v-if="!embedded" :title="t('titles.shorts')" />
     <AsyncState
       :loading="loading"
       :error="error"
@@ -188,6 +186,5 @@ async function posted(p: Post) {
         </template>
       </ol>
     </AsyncState>
-    <UploadVideo v-model:open="uploading" kind="short" @posted="posted" />
   </div>
 </template>

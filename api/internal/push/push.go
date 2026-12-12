@@ -22,7 +22,9 @@ import (
 // device's language where it can (Kind and the fields), and Title and Body
 // as they are otherwise.
 type Notification struct {
-	// message (in a chat), mention, reply (in a channel) or reaction (to your message).
+	// message (in a chat), mention, reply (in a channel), reaction (to your
+	// message) or live (your video or Short has finished processing: Attachment
+	// says which, video or short; Text is its title or description).
 	Kind string `json:"kind"`
 	// Reactions: which emoji.
 	Emoji string `json:"emoji,omitempty"`
@@ -97,11 +99,24 @@ func (s *Sender) SendUnread(chatID string, at time.Time, userIDs []string, n Not
 	})
 }
 
+// SendNow: Send, but waits until it's sent (for the video worker, which
+// may stop as soon as it's done).
+func (s *Sender) SendNow(userIDs []string, n Notification) {
+	if s == nil || len(userIDs) == 0 {
+		return
+	}
+	s.sendAll(userIDs, n, nil)
+}
+
 func (s *Sender) send(userIDs []string, n Notification, still func(context.Context, []string) ([]string, error)) {
 	if s == nil || len(userIDs) == 0 {
 		return
 	}
-	go func() {
+	go s.sendAll(userIDs, n, still)
+}
+
+func (s *Sender) sendAll(userIDs []string, n Notification, still func(context.Context, []string) ([]string, error)) {
+	{
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if still != nil {
@@ -131,7 +146,7 @@ func (s *Sender) send(userIDs []string, n Notification, still func(context.Conte
 				_ = s.st.DeletePush(ctx, sub.Endpoint, "")
 			}
 		}
-	}()
+	}
 }
 
 // deliver: sends one, encrypted for the device and signed with the VAPID

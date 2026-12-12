@@ -104,6 +104,10 @@ export interface NotificationWords {
   mentionedIn: string
   repliedIn: string
   reacted: string
+  /** Your video / Short has finished processing, and what to say without its title. */
+  videoLive: string
+  shortLive: string
+  tapToWatch: string
   attachments: Record<'picture' | 'video' | 'voice' | 'gif', string>
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/thekestongroup/social/api/internal/azjob"
 	"github.com/thekestongroup/social/api/internal/config"
 	"github.com/thekestongroup/social/api/internal/db"
+	"github.com/thekestongroup/social/api/internal/golive"
 	"github.com/thekestongroup/social/api/internal/httpapi"
 	"github.com/thekestongroup/social/api/internal/live"
 	"github.com/thekestongroup/social/api/internal/media"
@@ -83,12 +84,18 @@ func serve(cfg *config.Config) {
 	}
 	hub := live.New(pool)
 	go hub.Run(ctx)
+	// Notifications, with Social's VAPID keys.
+	sender := push.New(st, cfg.VAPIDPublic, cfg.VAPIDPrivate, cfg.VAPIDSubject)
+	if sender == nil {
+		slog.Warn("KESTON_SOCIAL_VAPID_PUBLIC_KEY and KESTON_SOCIAL_VAPID_PRIVATE_KEY aren't set: no notifications")
+	}
 	working := make(chan struct{})
 	if cfg.Worker != "off" {
 		if wk, err := worker.New(st, files); err != nil {
 			slog.Warn("videos won't be processed: ffmpeg isn't installed", "error", err)
 			close(working)
 		} else {
+			wk.Live = golive.Notifier(st, hub, sender)
 			go func() { wk.Run(ctx); close(working) }()
 		}
 	} else {
@@ -110,12 +117,6 @@ func serve(cfg *config.Config) {
 			fatal(err)
 		}
 		processing = job.Start
-	}
-
-	// Notifications, with Social's VAPID keys.
-	sender := push.New(st, cfg.VAPIDPublic, cfg.VAPIDPrivate, cfg.VAPIDSubject)
-	if sender == nil {
-		slog.Warn("KESTON_SOCIAL_VAPID_PUBLIC_KEY and KESTON_SOCIAL_VAPID_PRIVATE_KEY aren't set: no notifications")
 	}
 
 	api := httpapi.New(httpapi.Options{
@@ -184,10 +185,14 @@ func work(cfg *config.Config, untilEmpty bool) {
 	if err != nil {
 		fatal(err)
 	}
-	wk, err := worker.New(store.New(pool), files)
+	st := store.New(pool)
+	wk, err := worker.New(st, files)
 	if err != nil {
 		fatal(err)
 	}
+	// Telling people their video's live: the bell (and their open apps, by
+	// Postgres NOTIFY) and their devices, if this job has the VAPID keys.
+	wk.Live = golive.Notifier(st, live.New(pool), push.New(st, cfg.VAPIDPublic, cfg.VAPIDPrivate, cfg.VAPIDSubject))
 	if untilEmpty {
 		wk.RunUntilEmpty(ctx)
 		return

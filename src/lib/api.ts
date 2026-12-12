@@ -141,7 +141,8 @@ export interface Message {
 /** Something on the bell: new messages in a chat, a mention, a reply, a reaction to your message. */
 export interface SocialNotification {
   id: string
-  kind: 'message' | 'mention' | 'reply' | 'reaction'
+  /** live: your video or Short has finished processing (data.attachment: video or short; data.text: its title). */
+  kind: 'message' | 'mention' | 'reply' | 'reaction' | 'live'
   tag: string
   /** What your devices were sent: who, where, the text, the emoji, where it goes. */
   data: { from: string; where?: string; text?: string; attachment?: string; emoji?: string; url: string; icon?: string }
