@@ -419,7 +419,6 @@ function startsGroup(i: number) {
                   :ref="(el) => setReactions(m.id, el)"
                   :reactions="m.reactions"
                   :react="(emoji, on) => api.reactToMessage(m.id, emoji, on)"
-                  no-add
                   class="pt-1"
                   @update:reactions="(r) => emit('changed', { ...m, reactions: r })"
                 />
@@ -469,9 +468,9 @@ function startsGroup(i: number) {
       <Button variant="ghost" size="sm" class="px-1.5 text-sm text-accent-fg" :aria-label="t('reactions.doubleTapEditLabel')" @click="(picking = 'doubleTap'), openPanel()">{{ t('reactions.doubleTapEdit') }}</Button>
     </template>
     <template #panel="{ close, back, drawer }">
-      <EmojiPicker v-if="picking === 'doubleTap'" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => pickDoubleTap(e, back)" />
+      <EmojiPicker v-if="picking === 'doubleTap'" :recent="frequentEmoji" nav="bottom" class="h-auto min-h-0 w-full max-w-none flex-1" @pick="(e) => pickDoubleTap(e, back)" />
       <!-- In the phone drawer: the screen's width, tabs at the bottom, no keyboard straight away. -->
-      <EmojiPicker v-else-if="drawer" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
+      <EmojiPicker v-else-if="drawer" :recent="frequentEmoji" nav="bottom" class="h-auto min-h-0 w-full max-w-none flex-1" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
       <EmojiPicker v-else autofocus gutter="md" :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
     </template>
   </ContextMenu>
