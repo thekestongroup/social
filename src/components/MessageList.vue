@@ -93,6 +93,14 @@ function quickReact(m: Message, emoji: string) {
 // it your double-tap reaction.
 const menuFor = ref<Message>()
 const menuOpen = ref(false)
+// The emoji picker in the menu's place: to react, or (Edit, in the phone
+// drawer, like Discord) to choose your double-tap reaction.
+const picking = ref<'react' | 'doubleTap'>('react')
+watch(menuOpen, (o) => o && (picking.value = 'react'))
+function pickDoubleTap(emoji: string, back: () => void) {
+  void setDoubleTapReaction(emoji, { saved: t('reactions.doubleTapSet', { emoji }), failed: t('reactions.doubleTapFailed') })
+  back()
+}
 function canOpenMenu(e: MouseEvent | PointerEvent) {
   const el = e.target as HTMLElement
   const li = el.closest<HTMLElement>('[data-message]')
@@ -108,13 +116,10 @@ function canOpenMenu(e: MouseEvent | PointerEvent) {
 const menuQuick = computed<ContextMenuItem[]>(() => {
   const m = menuFor.value
   if (!m) return []
-  const doubleTap = doubleTapReaction.value
   const items: ContextMenuItem[] = quickReactions.value.slice(0, 6).map((e) => ({
-    label: e === doubleTap ? t('reactions.doubleTapCurrent', { emoji: e }) : t('reactions.reactWith', { emoji: e }),
+    label: t('reactions.reactWith', { emoji: e }),
     emoji: e,
-    current: e === doubleTap,
     onSelect: () => quickReact(m, e),
-    onHold: () => void setDoubleTapReaction(e, { saved: t('reactions.doubleTapSet', { emoji: e }), failed: t('reactions.doubleTapFailed') }),
   }))
   if (!limitedTo.value) items.push({ label: t('reactions.other'), icon: Smile, opensPanel: true })
   return items
@@ -330,9 +335,7 @@ function startsGroup(i: number) {
     as-child
     :quick="menuQuick"
     :quick-label="t('reactions.add')"
-    :quick-hint="limitedTo ? undefined : t('reactions.doubleTapHint')"
     :items="menuItems"
-    :title="menuFor ? t('messages.from', { name: displayName(menuFor.author) }) : undefined"
     :can-open="canOpenMenu"
   >
   <ol ref="list" class="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-4 sm:px-4" :aria-label="t('titles.messages')" @scroll="scrolled">
@@ -458,9 +461,17 @@ function startsGroup(i: number) {
       </div>
     </li>
   </ol>
-    <template #panel="{ close, drawer }">
+    <!-- Under the reactions in the phone drawer, like Discord's. -->
+    <template v-if="!limitedTo" #quick-hint="{ openPanel }">
+      <i18n-t keypath="reactions.doubleTapLine" scope="global" tag="span" class="inline-flex items-center gap-1.5">
+        <template #emoji><Emoji :emoji="doubleTapReaction" decorative class="size-5" /><span class="sr-only">{{ doubleTapReaction }}</span></template>
+      </i18n-t>
+      <Button variant="ghost" size="sm" class="text-accent-fg" :aria-label="t('reactions.doubleTapEditLabel')" @click="(picking = 'doubleTap'), openPanel()">{{ t('reactions.doubleTapEdit') }}</Button>
+    </template>
+    <template #panel="{ close, back, drawer }">
+      <EmojiPicker v-if="picking === 'doubleTap'" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => pickDoubleTap(e, back)" />
       <!-- In the phone drawer: the screen's width, tabs at the bottom, no keyboard straight away. -->
-      <EmojiPicker v-if="drawer" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
+      <EmojiPicker v-else-if="drawer" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
       <EmojiPicker v-else autofocus gutter="md" :recent="frequentEmoji" @pick="(e) => (menuFor && quickReact(menuFor, e), close())" />
     </template>
   </ContextMenu>

@@ -549,8 +549,9 @@
     "notEmoji": "That isn't an emoji",
     "doubleTapSet": "Double-tap a message to react with {emoji}",
     "doubleTapFailed": "Couldn't change your double-tap reaction",
-    "doubleTapHint": "Hold an emoji to react with it when you double-tap a message.",
-    "doubleTapCurrent": "{emoji}, your double-tap reaction"
+    "doubleTapLine": "Double-tap a message to {emoji}",
+    "doubleTapEdit": "Edit",
+    "doubleTapEditLabel": "Change your double-tap reaction"
   },
   "pwa": {
     "updateReady": "A new version of Keston Social is ready",
