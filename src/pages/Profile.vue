@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Someone's profile: who they are, following them, messaging them, and
 // their posts.
-import { Mail, MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
-import { AsyncState, Avatar, Button, Input, Popover, Slideover, Tabs, useNotifications, EmojiText } from '@thekestongroup/ui'
+import { AtSign, Mail, MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
+import { AsyncState, Avatar, Button, Menu, Popover, Tabs, useNotifications, EmojiText, type MenuItem } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PostFeed from '../components/PostFeed.vue'
@@ -11,7 +11,8 @@ import PresenceText from '../components/PresenceText.vue'
 import { watchPresence } from '../lib/presence'
 import { api, type Person, type PostKind } from '../lib/api'
 import { avatarOf, count, loadChats, me } from '../lib/session'
-import { displayName, nicknames, setNickname } from '../lib/nicknames'
+import { displayName, nicknames } from '../lib/nicknames'
+import { nameSomeone } from '../lib/people'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -45,22 +46,20 @@ async function follow() {
 
 // Your nickname for them: only you see it, in every Keston app.
 const nickname = computed(() => nicknames.value[props.id] ?? '')
-const naming = ref(false)
-const draft = ref('')
-const saving = ref<'idle' | 'loading'>('idle')
-function startNaming() {
-  draft.value = nickname.value
-  naming.value = true
-}
-async function saveNickname(value = draft.value) {
-  saving.value = 'loading'
+// Their ⋯ menu (top right): your nickname for them, their @username.
+const more = computed<MenuItem[]>(() => {
+  const u = person.value?.user
+  if (!u || isMe.value) return []
+  const list: MenuItem[] = [{ label: nickname.value ? t('profile.changeNickname') : t('profile.setNickname'), icon: Pencil, onSelect: () => nameSomeone(u) }]
+  if (u.handle) list.push({ label: t('people.copyHandle'), icon: AtSign, onSelect: () => void copyHandle(u.handle!) })
+  return list
+})
+async function copyHandle(handle: string) {
   try {
-    await setNickname(props.id, value.trim())
-    naming.value = false
-  } catch (e) {
-    notify({ type: 'error', title: t('profile.couldntNickname'), description: e instanceof Error ? e.message : String(e) })
-  } finally {
-    saving.value = 'idle'
+    await navigator.clipboard.writeText(`@${handle}`)
+    notify({ type: 'success', title: t('people.handleCopied') })
+  } catch {
+    notify({ type: 'error', title: t('messages.couldntCopy') })
   }
 }
 
@@ -86,7 +85,7 @@ const stats = computed(() => {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
+  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:gap-6 sm:p-6">
     <AsyncState :loading="loading" :error="error" retryable @retry="load">
       <template v-if="person">
         <!-- Straight on the page (no card), like TikTok's: their picture on
@@ -117,6 +116,7 @@ const stats = computed(() => {
                 </div>
               </dl>
             </div>
+            <Menu v-if="more.length" :items="more" :label="t('profile.more')" size="sm" class="self-start" />
           </div>
           <p v-if="nickname || person.user.email" class="flex items-center gap-1.5 text-sm break-all text-ink/65">
             <Mail v-if="person.user.email" class="size-4 shrink-0" aria-hidden="true" />
@@ -130,9 +130,6 @@ const stats = computed(() => {
               {{ person.follows.followed ? t('profile.isFollowing') : t('profile.follow') }}
             </Button>
             <Button v-if="person.canMessage" class="flex-1 sm:flex-none" @click="message"><MessageCircle class="size-4" aria-hidden="true" /> {{ t('profile.message') }}</Button>
-            <Button variant="ghost" square :aria-label="nickname ? t('profile.changeNickname') : t('profile.setNickname')" @click="startNaming">
-              <Pencil class="size-4" aria-hidden="true" />
-            </Button>
           </div>
         </div>
         <Tabs
@@ -146,17 +143,6 @@ const stats = computed(() => {
             { value: 'short', label: t('titles.shorts') },
           ]"
         />
- <Slideover v-model:open="naming" initial-focus="auto" :title="t('profile.nicknameFor', { name: person.user.name })">
-          <template #body>
-            <form id="nickname" @submit.prevent="saveNickname()">
-              <Input v-model="draft" :label="t('profile.nickname')" :helper="t('profile.nicknameHelper')" :max-length="64" :placeholder="person.user.name" />
-            </form>
-          </template>
-          <template #footer>
-            <Button v-if="nickname" :disabled="saving === 'loading'" @click="saveNickname('')">{{ t('profile.removeNickname') }}</Button>
-            <Button type="submit" form="nickname" variant="primary" :status="saving">{{ t('common.save') }}</Button>
-          </template>
-        </Slideover>
         <PostFeed :kind="tab" :author="id" :empty-title="isMe ? t('profile.youHaventPosted') : t('posts.nothingYet')" />
       </template>
     </AsyncState>

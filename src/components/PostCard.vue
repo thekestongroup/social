@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { api, type Post } from '../lib/api'
 import { avatarOf, count, me } from '../lib/session'
+import PersonMenu from './PersonMenu.vue'
 import Attachments from './Attachments.vue'
 import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
@@ -95,13 +96,15 @@ function open(e: MouseEvent) {
   <Card as="article" padding="md" :ui="{ footer: 'justify-start gap-1 px-2 py-2 sm:px-4 sm:py-2' }" :class="!standalone && 'cursor-pointer'" @click="open">
     <div class="flex flex-col gap-3">
       <header class="flex items-start gap-3">
-        <RouterLink :to="`/directory/${post.author.id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus">
-          <Avatar :user="avatarOf(post.author)" size="md" decorative />
-          <span class="sr-only">{{ displayName(post.author) }}</span>
-        </RouterLink>
+        <PersonMenu :user="post.author" as="div" class="shrink-0">
+          <RouterLink :to="`/directory/${post.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
+            <Avatar :user="avatarOf(post.author)" size="md" decorative />
+            <span class="sr-only">{{ displayName(post.author) }}</span>
+          </RouterLink>
+        </PersonMenu>
         <div class="flex min-w-0 flex-1 flex-col">
           <p class="flex flex-wrap items-baseline gap-x-1.5">
-            <RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(post.author) ?? ''" :jumbo="false" /></RouterLink>
+            <PersonMenu :user="post.author"><RouterLink :to="`/directory/${post.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(post.author) ?? ''" :jumbo="false" /></RouterLink></PersonMenu>
             <span v-if="outsider" class="text-sm text-ink/65"><EmojiText :text="post.author.organisation ?? ''" :jumbo="false" /></span>
           </p>
           <p class="flex items-center gap-1.5 text-sm text-ink/65">

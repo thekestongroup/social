@@ -25,6 +25,9 @@
     "settings": "Settings"
   },
   "people": {
+    "viewProfile": "View profile",
+    "copyHandle": "Copy username",
+    "handleCopied": "Username copied",
     "deleted": "Deleted account",
     "someone": "Someone",
     "personal": "Personal account",
@@ -327,6 +330,8 @@
     "nicknameHelper": "Only you see it, in place of their name, in every Keston app.",
     "nicknameFor": "Nickname for {name}",
     "removeNickname": "Remove nickname",
+    "more": "More",
+    "more": "More",
     "couldntNickname": "Couldn't save the nickname",
     "theirName": "Their name: {name}"
   },

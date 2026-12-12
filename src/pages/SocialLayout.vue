@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Every signed-in page: the header, the sidebar (pages, and your servers),
 // and live updates for the chats and servers lists.
+import NicknameEditor from '../components/NicknameEditor.vue'
 import InstallApp from '../components/InstallApp.vue'
 import NotificationPrompt from '../components/NotificationPrompt.vue'
 import { installed, offerInstall } from '../lib/install'
@@ -284,6 +285,7 @@ const footer = { appName: t('app.name'), version: __APP_VERSION__, build: __APP_
       <NotificationPane :notifications="bell" />
     </template>
     <RouterView :key="route.params.id as string" />
+    <NicknameEditor />
   </AppShell>
   <InstallApp v-if="offerInstall" v-model:open="installing" />
   <NotificationPrompt v-if="me" @install="installing = true" />

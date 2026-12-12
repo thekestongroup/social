@@ -8,6 +8,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { api, type Message, type Read, type User } from '../lib/api'
 import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
+import PersonMenu from './PersonMenu.vue'
 import ReactionPicker from './ReactionPicker.vue'
 import { doubleTapReaction, limitedTo, loadFavourites, quickReactions, setDoubleTapReaction, used } from '../lib/reactions'
 import { frequentEmoji, noteEmoji } from '../lib/emoji'
@@ -410,15 +411,17 @@ function startsGroup(i: number) {
       @click.capture="onMessageClick"
     >
       <div class="w-8 shrink-0">
-        <RouterLink v-if="startsGroup(i) && m.author" :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
-          <Avatar :user="avatarOf(m.author)" size="sm" decorative />
-          <span class="sr-only">{{ displayName(m.author) }}</span>
-        </RouterLink>
+        <PersonMenu v-if="startsGroup(i) && m.author" :user="m.author" as="div">
+          <RouterLink :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
+            <Avatar :user="avatarOf(m.author)" size="sm" decorative />
+            <span class="sr-only">{{ displayName(m.author) }}</span>
+          </RouterLink>
+        </PersonMenu>
         <Avatar v-else-if="startsGroup(i)" :user="avatarOf(null)" size="sm" decorative />
       </div>
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <p v-if="startsGroup(i)" class="text-sm">
-          <RouterLink v-if="m.author" :to="`/directory/${m.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(m.author) ?? ''" :jumbo="false" /></RouterLink>
+          <PersonMenu v-if="m.author" :user="m.author"><RouterLink :to="`/directory/${m.author.id}`" class="font-bold hover:underline focus-visible:outline-2 focus-visible:outline-focus"><EmojiText :text="displayName(m.author) ?? ''" :jumbo="false" /></RouterLink></PersonMenu>
           <span v-else class="font-bold"><EmojiText :text="displayName(m.author) ?? ''" :jumbo="false" /></span>
           <span v-if="m.author && !m.author.personal && m.author.organisationId !== me?.organisation.id" class="text-ink/65"> · {{ m.author.organisation }}</span>
           <RelativeTime :date="m.createdAt" class="ml-1.5 text-xs text-ink/65" />

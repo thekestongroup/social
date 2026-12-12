@@ -47,7 +47,7 @@ const placeholder = computed(() =>
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
+  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:gap-6 sm:p-6">
     <h1 tabindex="-1" class="text-2xl font-bold outline-none">
       <span class="sr-only">{{ t('titles.home') }}</span>
       <span aria-hidden="true">{{ greeting }}</span>
