@@ -312,8 +312,9 @@
   },
   "profile": {
     "couldntChat": "Couldn't start a chat",
-    "followers": "{n} follower | {n} followers",
-    "following": "{n} following",
+    "statFollowing": "Following",
+    "statFollowers": "Follower | Followers",
+    "statLikes": "Like | Likes",
     "isFollowing": "Following",
     "follow": "Follow",
     "message": "Message",

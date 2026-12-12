@@ -241,7 +241,8 @@ export interface Gif {
 
 export interface Person {
   user: User
-  follows: { followers: number; following: number; followed: boolean }
+  /** likes: on all their posts, videos and shorts. */
+  follows: { followers: number; following: number; followed: boolean; likes: number }
   canMessage: boolean
 }
 
