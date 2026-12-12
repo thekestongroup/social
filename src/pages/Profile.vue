@@ -118,7 +118,7 @@ async function message() {
         </div>
         <Tabs
           v-model="tab"
-          centered
+          block
           bleed
           :label="t('profile.theirPosts')"
           :tabs="[
