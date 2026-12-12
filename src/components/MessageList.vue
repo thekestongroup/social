@@ -466,7 +466,7 @@ function startsGroup(i: number) {
       <i18n-t keypath="reactions.doubleTapLine" scope="global" tag="span" class="inline-flex items-center gap-1.5">
         <template #emoji><Emoji :emoji="doubleTapReaction" decorative class="size-5" /><span class="sr-only">{{ doubleTapReaction }}</span></template>
       </i18n-t>
-      <Button variant="ghost" size="sm" class="text-accent-fg" :aria-label="t('reactions.doubleTapEditLabel')" @click="(picking = 'doubleTap'), openPanel()">{{ t('reactions.doubleTapEdit') }}</Button>
+      <Button variant="ghost" size="sm" class="px-1.5 text-sm text-accent-fg" :aria-label="t('reactions.doubleTapEditLabel')" @click="(picking = 'doubleTap'), openPanel()">{{ t('reactions.doubleTapEdit') }}</Button>
     </template>
     <template #panel="{ close, back, drawer }">
       <EmojiPicker v-if="picking === 'doubleTap'" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => pickDoubleTap(e, back)" />
