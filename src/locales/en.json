@@ -272,6 +272,8 @@
   },
   "posts": {
     "nothingYet": "Nothing here yet",
+    "comments": "Comments",
+    "firstComment": "Be the first to comment!",
     "repost": "Repost",
     "undoRepost": "Undo repost",
     "reposts": "No reposts | 1 repost | {n} reposts",

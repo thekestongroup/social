@@ -2,7 +2,7 @@
 // A Short's comments: on a phone in a drawer over it (like TikTok), on a
 // computer in a card beside it (panel, like YouTube Shorts). The replies,
 // and a box to add yours at the bottom.
-import { X } from '@lucide/vue'
+import { MessageCircle, X } from '@lucide/vue'
 import { AsyncState, Button, Card, Drawer } from '@thekestongroup/ui'
 import { h, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -43,7 +43,7 @@ const body = () => [
   h('div', { class: 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-3' }, [
     h(
       AsyncState,
-      { loading: loading.value, error: error.value, empty: !replies.value.length, emptyTitle: t('posts.replies', 0), retryable: true, onRetry: load },
+      { loading: loading.value, error: error.value, empty: !replies.value.length, emptyTitle: t('posts.firstComment'), emptyIcon: MessageCircle, retryable: true, onRetry: load },
       () =>
         replies.value.map((r) =>
           h(PostCard, {
@@ -85,7 +85,7 @@ const body = () => [
       <component :is="body" />
     </div>
   </Card>
-  <Drawer v-else-if="!panel" v-model:open="open" :title="t('posts.replies', short?.replies ?? 0)" show-title height="75dvh">
+  <Drawer v-else-if="!panel" v-model:open="open" :title="t('posts.comments')" height="75dvh">
     <div class="flex min-h-0 flex-1 flex-col">
       <component :is="body" />
     </div>
