@@ -79,20 +79,21 @@ async function message() {
   <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
     <AsyncState :loading="loading" :error="error" retryable @retry="load">
       <template v-if="person">
-        <!-- Straight on the page (no card), left-aligned: their picture, then
-             their name with their @handle, organisation and so on beneath. -->
-        <div class="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+        <!-- Straight on the page (no card), left-aligned: their picture, with
+             their name beside it and "@handle · organisation" beneath. On a
+             phone the buttons go on their own line underneath. -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
           <PresenceDot :user-id="isMe ? undefined : person.user.id"><Avatar :user="avatarOf(person.user)" size="xl" decorative /></PresenceDot>
           <div class="flex min-w-0 flex-1 flex-col gap-1">
             <h1 tabindex="-1" class="text-2xl font-bold outline-none"><EmojiText :text="displayName(person.user) ?? ''" :jumbo="false" /></h1>
-            <p v-if="person.user.handle || nickname" class="text-sm text-ink/65">
-              <template v-if="person.user.handle">@{{ person.user.handle }}</template>
-              <template v-if="person.user.handle && nickname"> · </template>
-              <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
-            </p>
             <p class="text-sm text-ink/65">
+              <template v-if="person.user.handle">@{{ person.user.handle }} · </template>
               {{ person.user.personal ? t('people.personal') : person.user.organisation }}
-              <template v-if="person.user.email"> · {{ person.user.email }}</template>
+            </p>
+            <p v-if="nickname || person.user.email" class="text-sm break-words text-ink/65">
+              <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
+              <template v-if="nickname && person.user.email"> · </template>
+              <template v-if="person.user.email">{{ person.user.email }}</template>
             </p>
             <PresenceText v-if="!isMe" :user-id="person.user.id" class="text-sm text-ink/65" />
             <p class="text-sm">
@@ -105,7 +106,7 @@ async function message() {
               </i18n-t>
             </p>
           </div>
-          <div v-if="!isMe" class="flex gap-2">
+          <div v-if="!isMe" class="flex w-full gap-2 sm:w-auto">
             <Button :variant="person.follows.followed ? 'basic' : 'primary'" @click="follow">
               <component :is="person.follows.followed ? UserCheck : UserPlus" class="size-4" aria-hidden="true" />
               {{ person.follows.followed ? t('profile.isFollowing') : t('profile.follow') }}
