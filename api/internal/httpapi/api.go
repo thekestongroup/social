@@ -142,6 +142,7 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/posts/{id}", a.post)
 	h("DELETE /api/posts/{id}", a.deletePost)
 	h("PUT /api/posts/{id}/like", a.like)
+	h("PUT /api/posts/{id}/repost", a.repost)
 	h("PUT /api/posts/{id}/reactions/{emoji}", a.reactToPost)
 	h("DELETE /api/posts/{id}/reactions/{emoji}", a.reactToPost)
 	h("GET /api/me/reactions", a.favouriteReactions)

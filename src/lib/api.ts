@@ -226,6 +226,13 @@ export interface Post {
   likes: number
   liked: boolean
   replies: number
+  reposts: number
+  /** You've reposted it. */
+  reposted: boolean
+  /** You (first) and people you follow who reposted it, most recent first. */
+  repostedBy?: { id: string; name: string; handle?: string }[]
+  /** When it reached your feed (its time, or when it was reposted). */
+  feedAt?: string
   /** Who it @mentions. */
   mentions?: User[]
   /** Emoji reactions, as the viewer sees them. */
@@ -465,6 +472,8 @@ export const api = {
     call<Post>('POST', '/posts', body),
   post: (id: string) => call<{ post: Post; replies: Post[] }>('GET', `/posts/${id}`),
   deletePost: (id: string) => call<void>('DELETE', `/posts/${id}`),
+  repost: (id: string, on: boolean) =>
+    call<{ reposts: number; reposted: boolean; repostedBy: Post['repostedBy'] }>('PUT', `/posts/${id}/repost`, { on }),
   like: (id: string, on: boolean) => call<{ likes: number; liked: boolean }>('PUT', `/posts/${id}/like`, { on }),
 
   gifFavourites: () => call<Gif[]>('GET', '/gifs/favourites'),

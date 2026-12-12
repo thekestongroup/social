@@ -21,7 +21,7 @@ async function load(older = false) {
   else loading.value = true
   error.value = null
   try {
-    const before = older ? posts.value.at(-1)?.createdAt : undefined
+    const before = older ? (posts.value.at(-1)?.feedAt ?? posts.value.at(-1)?.createdAt) : undefined
     const list = await api.posts({ kind: props.kind, following: props.following, author: props.author, tag: props.tag, before })
     posts.value = older ? [...posts.value, ...list] : list
     hasMore.value = list.length === PAGE

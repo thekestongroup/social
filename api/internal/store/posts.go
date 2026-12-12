@@ -27,6 +27,14 @@ type Post struct {
 	Likes      int         `json:"likes"`
 	Liked      bool        `json:"liked"`
 	Replies    int         `json:"replies"`
+	Reposts    int         `json:"reposts"`
+	Reposted   bool        `json:"reposted"`
+	// RepostedBy: the viewer (first) and people they follow who reposted
+	// it, most recent first (a few), for "Bob reposted".
+	RepostedBy []ReplyingTo `json:"repostedBy"`
+	// FeedAt: when it reached the viewer's feed (its time, or when someone
+	// they follow reposted it), for loading older ones.
+	FeedAt time.Time `json:"feedAt"`
 	// Who it mentions (IDs, then filled in by the API).
 	MentionIDs []string `json:"-"`
 	Mentions   []User   `json:"mentions"`
@@ -74,10 +82,27 @@ func (s *Store) PostsUsingMedia(ctx context.Context, mediaID string) ([]LivePost
 	})
 }
 
-const postColumns = `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at, p.mentions::text[],
+// followed: people the viewer ($1) follows.
+const followed = `(SELECT followee_id FROM follows WHERE follower_id = $1)`
+
+// postCols: a post's columns, with feedAt (when it reached the viewer).
+func postCols(feedAt string) string {
+	return `p.id, p.kind, p.title, p.body, p.attachments, p.public, p.reply_to, p.created_at, p.mentions::text[],
 	(SELECT count(*) FROM post_likes l WHERE l.post_id = p.id),
 	EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
 	(SELECT count(*) FROM posts r WHERE r.reply_to = p.id AND r.deleted_at IS NULL),
+	(SELECT count(*) FROM post_reposts rp WHERE rp.post_id = p.id),
+	EXISTS (SELECT 1 FROM post_reposts rp WHERE rp.post_id = p.id AND rp.user_id = $1),
+	(SELECT coalesce(json_agg(json_build_object('id', x.id, 'name', x.name, 'handle', coalesce(x.handle, ''))), '[]')
+		FROM (SELECT ru.id, ru.name, ru.handle FROM post_reposts rp JOIN users ru ON ru.id = rp.user_id
+			WHERE rp.post_id = p.id AND (rp.user_id = $1 OR rp.user_id IN ` + followed + `)
+			ORDER BY rp.user_id = $1 DESC, rp.created_at DESC LIMIT 3) x),
+	` + feedAt + `,` + postColumnsRest
+}
+
+var postColumns = postCols("p.created_at")
+
+const postColumnsRest = `
 	u.id, u.organisation_id, u.name, coalesce(u.handle, ''), u.picture, o.name, o.personal,
 	(SELECT json_build_object('id', pu.id, 'name', pu.name, 'handle', coalesce(pu.handle, ''))
 		FROM posts pp JOIN users pu ON pu.id = pp.author_id
@@ -89,10 +114,13 @@ func scanPosts(rows pgx.Rows, err error) ([]Post, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Post, error) {
 		var p Post
-		var replyingTo []byte
+		var replyingTo, repostedBy []byte
 		err := r.Scan(&p.ID, &p.Kind, &p.Title, &p.Body, &p.Attachments, &p.Public, &p.ReplyTo, &p.CreatedAt, &p.MentionIDs,
-			&p.Likes, &p.Liked, &p.Replies, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Handle, &p.Author.Picture,
+			&p.Likes, &p.Liked, &p.Replies, &p.Reposts, &p.Reposted, &repostedBy, &p.FeedAt, &p.Author.ID, &p.Author.OrganisationID, &p.Author.Name, &p.Author.Handle, &p.Author.Picture,
 			&p.Author.Organisation, &p.Author.Personal, &replyingTo)
+		if err == nil {
+			err = json.Unmarshal(repostedBy, &p.RepostedBy)
+		}
 		if err == nil && replyingTo != nil {
 			p.ReplyingTo = new(ReplyingTo)
 			err = json.Unmarshal(replyingTo, p.ReplyingTo)
@@ -114,9 +142,16 @@ type FeedQuery struct {
 	Limit  int
 }
 
-// Feed: posts the viewer may see, newest first (not replies).
+// Feed: posts the viewer may see, newest first (not replies). Following:
+// theirs and their followees', and what they or their followees reposted,
+// at the time it reached them.
 func (s *Store) Feed(ctx context.Context, v Viewer, q FeedQuery) ([]Post, error) {
-	where := visible + ` AND p.kind = $4 AND ($5::timestamptz IS NULL OR p.created_at < $5)`
+	at := "p.created_at"
+	if q.Following {
+		at = `greatest(CASE WHEN p.author_id = $1 OR p.author_id IN ` + followed + ` THEN p.created_at END,
+			(SELECT max(rp.created_at) FROM post_reposts rp WHERE rp.post_id = p.id AND (rp.user_id = $1 OR rp.user_id IN ` + followed + `)))`
+	}
+	where := visible + ` AND p.kind = $4 AND ($5::timestamptz IS NULL OR ` + at + ` < $5)`
 	args := []any{v.UserID, v.OrganisationID, v.Public, q.Kind, q.Before, q.Limit}
 	if q.Tag != "" {
 		args = append(args, q.Tag)
@@ -125,15 +160,15 @@ func (s *Store) Feed(ctx context.Context, v Viewer, q FeedQuery) ([]Post, error)
 		where += ` AND p.reply_to IS NULL`
 	}
 	if q.Following {
-		where += ` AND (p.author_id = $1 OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))`
+		where += ` AND ` + at + ` IS NOT NULL`
 	}
 	if q.Author != "" {
 		args = append(args, q.Author)
 		where += fmt.Sprintf(` AND p.author_id = $%d`, len(args))
 	}
-	return scanPosts(s.DB.Query(ctx, `SELECT `+postColumns+` FROM posts p
+	return scanPosts(s.DB.Query(ctx, `SELECT `+postCols(at)+` FROM posts p
 		JOIN users u ON u.id = p.author_id JOIN organisations o ON o.id = u.organisation_id
-		WHERE `+where+` ORDER BY p.created_at DESC LIMIT $6`, args...))
+		WHERE `+where+` ORDER BY `+at+` DESC LIMIT $6`, args...))
 }
 
 // Post, if the viewer may see it.
@@ -196,6 +231,18 @@ func (s *Store) PostAuthor(ctx context.Context, id string) (author, org string, 
 
 func (s *Store) DeletePost(ctx context.Context, id string) error {
 	_, err := s.DB.Exec(ctx, `UPDATE posts SET deleted_at = now() WHERE id = $1`, id)
+	return err
+}
+
+// Repost: userID shares (or stops sharing) postID with their followers.
+func (s *Store) Repost(ctx context.Context, postID, userID string, on bool) error {
+	var err error
+	if on {
+		_, err = s.DB.Exec(ctx, `INSERT INTO post_reposts (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+			postID, userID)
+	} else {
+		_, err = s.DB.Exec(ctx, `DELETE FROM post_reposts WHERE post_id = $1 AND user_id = $2`, postID, userID)
+	}
 	return err
 }
 

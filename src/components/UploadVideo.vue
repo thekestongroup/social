@@ -9,9 +9,10 @@
 //      on your devices and the bell) when it's live.
 import { videoInfo } from '../lib/videoInfo'
 import { CircleCheck, Clapperboard, MonitorPlay, Upload } from '@lucide/vue'
-import { Button, CardSelect, Input, InputTextArea, Progress, Slideover, Spinner, Switch, useNotifications } from '@thekestongroup/ui'
+import { Button, CardSelect, Input, Progress, Slideover, Spinner, Switch, useNotifications } from '@thekestongroup/ui'
 import { computed, ref, watch } from 'vue'
 import { api, type Post } from '../lib/api'
+import MentionTextArea from './MentionTextArea.vue'
 import { uploadVideo } from '../lib/upload'
 import { me } from '../lib/session'
 import { useI18n } from 'vue-i18n'
@@ -184,7 +185,7 @@ watch(kind, () => {
         <!-- 3. The details -->
         <template v-else-if="step === 2">
           <Input v-if="!isShort" v-model="title" :label="t('upload.titleLabel')" :max-length="150" required :error-text="titleError" />
-          <InputTextArea v-model="body" :label="isShort ? t('upload.caption') : t('upload.description')" :max-length="2000" />
+          <MentionTextArea v-model="body" :label="isShort ? t('upload.caption') : t('upload.description')" :helper="t('upload.descriptionHelp')" :max-length="2000" />
           <Switch v-if="canChoose" v-model="everyone" :label="t('home.public')" :description="t('upload.publicDescription')" />
           <p v-if="uploading" class="text-sm text-ink/65">{{ t('upload.stillUploading', { percent }) }}</p>
         </template>

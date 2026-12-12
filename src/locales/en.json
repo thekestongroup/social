@@ -200,6 +200,7 @@
     "couldntDelete": "Couldn't delete that",
     "delete": "Delete",
     "cancel": "Cancel",
+    "close": "Close",
     "save": "Save",
     "couldntSave": "Couldn't save"
   },
@@ -271,6 +272,18 @@
   },
   "posts": {
     "nothingYet": "Nothing here yet",
+    "repost": "Repost",
+    "undoRepost": "Undo repost",
+    "reposts": "No reposts | 1 repost | {n} reposts",
+    "you": "You",
+    "repostedBy": {
+      "one": "{a} reposted",
+      "two": "{a} and {b} reposted",
+      "more": "{a}, {b} and others reposted"
+    },
+    "repostedTitle": "Reposted",
+    "repostedBody": "Your followers will see it in Following.",
+    "couldntRepost": "Couldn't repost that",
     "someonesPost": "{name}'s post",
     "yourReply": "Your reply",
     "replyPlaceholder": "Write a reply…",
@@ -315,7 +328,8 @@
   "videos": {
     "post": "Post a video",
     "none": "No videos yet",
-    "postFirst": "Post the first one."
+    "postFirst": "Post the first one.",
+    "more": "More videos"
   },
   "profile": {
     "couldntChat": "Couldn't start a chat",
@@ -340,6 +354,11 @@
     "theirName": "Their name: {name}"
   },
   "shorts": {
+    "back": "Back to videos",
+    "play": "Play",
+    "pause": "Pause",
+    "soundOn": "Turn the sound on",
+    "tapForSound": "Tap for sound",
     "break": {
       "title": "You've been on here a while",
       "body": "Go on, take a break. Stretch, get a drink, look out of a window. The videos will still be here.",
@@ -414,6 +433,7 @@
     "titleNeeded": "Give your video a title.",
     "description": "Description",
     "caption": "Description",
+    "descriptionHelp": "Type @ to mention someone and # for a hashtag.",
     "publicDescription": "Everyone on Keston Social can see it, not just your organisation.",
     "stillUploading": "Still uploading ({percent}%). It'll post as soon as it's done.",
     "waitUploading": "Finishing the upload",

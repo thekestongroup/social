@@ -52,7 +52,7 @@ async function posted(p: Post) {
       ]"
     />
     <Videos v-if="tab === 'videos'" ref="page" embedded />
-    <Shorts v-else ref="page" embedded />
+    <Shorts v-else ref="page" embedded @upload="uploading = true" />
     <UploadVideo v-model:open="uploading" @posted="posted" />
   </div>
 </template>
