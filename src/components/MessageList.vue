@@ -53,16 +53,32 @@ async function react(m: Message, emoji: string) {
 }
 const list = ref<HTMLElement>()
 
-// Double-tap a message (a phone): react with your double-tap reaction (set
-// by holding an emoji in the drawer). Already reacted with it: nothing.
+// Double-tap anywhere on a message (a phone), its author's name and picture
+// and its pictures included: react with your double-tap reaction (set in
+// the press-and-hold drawer). Already reacted with it: nothing.
+//
+// A tap on something that does something (the name, a picture, a link)
+// waits a moment first: a second tap reacts instead; otherwise it goes
+// ahead. Not on controls you tap quickly (reactions, players, fields).
+const DOUBLE_TAP_MS = 320
+const NOT_DOUBLE_TAP = 'input, textarea, audio, video, [role="slider"], [data-no-double-tap]'
+const ACTS = 'a, button, [role="button"]'
 let lastTap: { id: string; at: number; x: number; y: number } | undefined
+let touchTap = false
+let swallowClick = false
+let replaying = false
+let waiting: { timer: ReturnType<typeof setTimeout>; el: HTMLElement } | undefined
 function tapped(m: Message, e: PointerEvent) {
-  if (e.pointerType !== 'touch' || m.deleted || editing.value === m.id) return
-  // Not on its links, buttons, players and pictures.
-  if ((e.target as HTMLElement).closest('a, button, input, textarea, audio, video, img, [role="button"], [role="slider"]')) return
+  touchTap = e.pointerType === 'touch'
+  if (!touchTap || m.deleted || editing.value === m.id) return
+  if ((e.target as HTMLElement).closest(NOT_DOUBLE_TAP)) return
   const now = e.timeStamp
-  if (lastTap && lastTap.id === m.id && now - lastTap.at < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+  if (lastTap && lastTap.id === m.id && now - lastTap.at < DOUBLE_TAP_MS && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
     lastTap = undefined
+    // The first tap's link or button doesn't go ahead, nor this one's.
+    if (waiting) clearTimeout(waiting.timer)
+    waiting = undefined
+    swallowClick = true
     const emoji = doubleTapReaction.value
     if (limitedTo.value && !limitedTo.value.includes(emoji)) return
     if (m.reactions?.some((r) => r.emoji === emoji && r.mine)) return
@@ -71,6 +87,36 @@ function tapped(m: Message, e: PointerEvent) {
     return
   }
   lastTap = { id: m.id, at: now, x: e.clientX, y: e.clientY }
+}
+function onMessageClick(e: MouseEvent) {
+  if (replaying) return
+  if (swallowClick) {
+    swallowClick = false
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+  if (!touchTap) return
+  touchTap = false
+  const target = e.target as HTMLElement
+  const el = target.closest<HTMLElement>(ACTS)
+  if (!el || target.closest(NOT_DOUBLE_TAP)) return
+  // Held back for a moment, in case it's the first of a double tap.
+  e.preventDefault()
+  e.stopPropagation()
+  if (waiting) clearTimeout(waiting.timer)
+  waiting = {
+    el,
+    timer: setTimeout(() => {
+      waiting = undefined
+      replaying = true
+      try {
+        el.click()
+      } finally {
+        replaying = false
+      }
+    }, DOUBLE_TAP_MS),
+  }
 }
 async function copyText(m: Message) {
   try {
@@ -361,6 +407,7 @@ function startsGroup(i: number) {
         lit === m.id && 'bg-focus/15 ring-2 ring-focus ring-inset',
       ]"
       @pointerup="(e: PointerEvent) => tapped(m, e)"
+      @click.capture="onMessageClick"
     >
       <div class="w-8 shrink-0">
         <RouterLink v-if="startsGroup(i) && m.author" :to="`/directory/${m.author.id}`" class="block rounded-full focus-visible:outline-2 focus-visible:outline-focus">
@@ -418,6 +465,7 @@ function startsGroup(i: number) {
                 <Reactions
                   :ref="(el) => setReactions(m.id, el)"
                   :reactions="m.reactions"
+                  data-no-double-tap
                   :react="(emoji, on) => api.reactToMessage(m.id, emoji, on)"
                   class="pt-1"
                   @update:reactions="(r) => emit('changed', { ...m, reactions: r })"
