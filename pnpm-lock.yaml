@@ -170,8 +170,8 @@ importers:
         specifier: ^1.88.0
         version: 1.88.0(vue@3.5.47(typescript@6.0.3))
       '@thekestongroup/ui':
-        specifier: ^0.34.0
-        version: 0.34.0(@floating-ui/dom@1.8.0)(vue-i18n@11.4.26(vue@3.5.47(typescript@6.0.3)))(vue@3.5.47(typescript@6.0.3))
+        specifier: ^0.35.0
+        version: 0.35.0(@floating-ui/dom@1.8.0)(vue-i18n@11.4.26(vue@3.5.47(typescript@6.0.3)))(vue@3.5.47(typescript@6.0.3))
       hls.js:
         specifier: ^1.7.4
         version: 1.7.4
@@ -523,8 +523,8 @@ packages:
     peerDependencies:
       vue: ^2.7.0 || ^3.0.0
 
-  '@thekestongroup/ui@0.34.0':
-    resolution: {integrity: sha512-jJ7Q4iWAXBgGG0ThOSKgnTnAGdMDMBiNWR169/n/AMqfS2Vv+AYhvdlZq1oB8z2m3ufbPgOrqh/IV9thzDCUsg==}
+  '@thekestongroup/ui@0.35.0':
+    resolution: {integrity: sha512-cdl6X7llgRK73fA/Fq8HphGBhN9JZ/K1j/NpfZbuK5XHLNfc6lIpTF9ohW1GZLQR/XsgPn6t5VDqBBtyXPzgBA==}
     peerDependencies:
       vue: ^3.5.0
       vue-i18n: ^11.0.0
@@ -1463,7 +1463,7 @@ snapshots:
       '@tanstack/virtual-core': 3.19.17
       vue: 3.5.47(typescript@6.0.3)
 
-  '@thekestongroup/ui@0.34.0(@floating-ui/dom@1.8.0)(vue-i18n@11.4.26(vue@3.5.47(typescript@6.0.3)))(vue@3.5.47(typescript@6.0.3))':
+  '@thekestongroup/ui@0.35.0(@floating-ui/dom@1.8.0)(vue-i18n@11.4.26(vue@3.5.47(typescript@6.0.3)))(vue@3.5.47(typescript@6.0.3))':
     dependencies:
       '@discordapp/twemoji': 17.0.3
       '@fontsource/lato': 5.3.0

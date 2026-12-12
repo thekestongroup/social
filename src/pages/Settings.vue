@@ -109,7 +109,7 @@ const autoContinueVoice = computed(() => me.value?.preferences?.autoContinueVoic
 async function setAutoContinue(on: boolean) {
   if (!me.value) return
   const was = me.value.preferences
-  me.value.preferences = { ...was, autoContinueVoice: on }
+  me.value.preferences = { doubleTapReaction: '❤️', ...was, autoContinueVoice: on }
   try {
     me.value.preferences = await api.setPreferences({ autoContinueVoice: on })
     notify({ type: 'success', title: t('settings.saved') })

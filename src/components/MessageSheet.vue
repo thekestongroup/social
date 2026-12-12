@@ -9,7 +9,7 @@ import { useI18n } from 'vue-i18n'
 import type { Message } from '../lib/api'
 import { displayName } from '../lib/nicknames'
 import { frequentEmoji, noteEmoji } from '../lib/emoji'
-import { limitedTo, loadFavourites, quickReactions, used } from '../lib/reactions'
+import { doubleTapReaction, limitedTo, loadFavourites, quickReactions, setDoubleTapReaction, used } from '../lib/reactions'
 
 export interface SheetAction {
   label: string
@@ -36,6 +36,25 @@ watch(open, (o) => {
   if (o) loadFavourites()
   other.value = false
 })
+
+// Holding one of the quick emoji makes it your double-tap reaction (like
+// Discord); a tap reacts with it.
+let holdTimer: ReturnType<typeof setTimeout> | undefined
+let held = false
+function holdEmoji(emoji: string) {
+  held = false
+  clearTimeout(holdTimer)
+  holdTimer = setTimeout(() => {
+    held = true
+    navigator.vibrate?.(10)
+    void setDoubleTapReaction(emoji, { saved: t('reactions.doubleTapSet', { emoji }), failed: t('reactions.doubleTapFailed') })
+  }, 500)
+}
+const letGo = () => clearTimeout(holdTimer)
+function tapEmoji(emoji: string) {
+  if (held) return void (held = false)
+  react(emoji)
+}
 
 function react(emoji: string) {
   used(emoji)
@@ -70,16 +89,30 @@ function select(i?: ActionListItem) {
     :title="message ? t('messages.from', { name: displayName(message.author) }) : ''"
   >
     <template #body>
-      <div v-if="message" class="flex flex-col gap-4 pb-2">
+      <!-- Held open with a finger: nothing in it gets selected. -->
+      <div v-if="message" class="flex flex-col gap-4 pb-2 select-none [-webkit-touch-callout:none]">
         <EmojiPicker v-if="other" :recent="frequentEmoji" nav="bottom" class="h-[60dvh] w-full max-w-none" @pick="(e) => react(e)" />
         <template v-else>
           <!-- One row of squares, sharing the width, then the smiley for any emoji. -->
           <div v-if="!message.deleted" class="flex gap-2" role="group" :aria-label="t('reactions.add')">
-            <Button v-for="e in quickReactions" :key="e" size="lg" class="aspect-square h-auto min-w-0 flex-1 px-0" :aria-label="t('reactions.reactWith', { emoji: e })" @click="react(e)">
+            <Button
+              v-for="e in quickReactions"
+              :key="e"
+              size="lg"
+              :class="['aspect-square h-auto min-w-0 flex-1 px-0', e === doubleTapReaction && 'ring-2 ring-accent ring-inset']"
+              :aria-label="e === doubleTapReaction ? t('reactions.doubleTapCurrent', { emoji: e }) : t('reactions.reactWith', { emoji: e })"
+              @pointerdown="holdEmoji(e)"
+              @pointerup="letGo"
+              @pointercancel="letGo"
+              @pointerleave="letGo"
+              @contextmenu.prevent
+              @click="tapEmoji(e)"
+            >
               <Emoji :emoji="e" decorative class="size-7" />
             </Button>
             <Button v-if="!limitedTo" size="lg" class="aspect-square h-auto min-w-0 flex-1 px-0 text-ink/65" :aria-label="t('reactions.other')" @click="other = true"><Smile class="size-7" /></Button>
           </div>
+          <p v-if="!message.deleted && !limitedTo" class="-mt-2 text-xs text-ink/65">{{ t('reactions.doubleTapHint') }}</p>
           <!-- The actions in groups, like Discord's. -->
           <ActionList v-for="(g, i) in groups" :key="i" :items="g" :label="t('messages.actions')" :chevron="false" @select="select" />
         </template>

@@ -175,16 +175,20 @@ self.addEventListener('push', (event) => {
 // goes there; otherwise a new one opens.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href
+  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin)
+  // Only somewhere in the app; the app's router takes a path.
+  const path = target.origin === self.location.origin ? target.pathname + target.search + target.hash : '/'
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
-      for (const c of list) {
-        if (new URL(c.url).origin === self.location.origin) {
-          await c.focus()
-          return c.navigate ? c.navigate(url).catch(() => c.postMessage({ type: 'open', url })) : c.postMessage({ type: 'open', url })
-        }
+      // The app's already open: it goes there itself (no reload, and phones
+      // don't let a notification reload a page). The one in front first.
+      const ours = list.filter((c) => new URL(c.url).origin === self.location.origin)
+      const c = ours.find((x) => x.focused) || ours.find((x) => x.visibilityState === 'visible') || ours[0]
+      if (c) {
+        c.postMessage({ type: 'open', url: path })
+        return c.focus().catch(() => undefined)
       }
-      return self.clients.openWindow(url)
+      return self.clients.openWindow(path)
     }),
   )
 })

@@ -14,6 +14,7 @@ import { Archive, ArchiveRestore, ArrowLeft, LogOut, MessageCirclePlus, Messages
 import { Avatar, AvatarGroup, Button, EmptyState, Input, Menu, RelativeTime, Slideover, Spinner, TypingIndicator, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { useSwipeBack } from '../lib/swipeBack'
 import Composer from '../components/Composer.vue'
 import ReplyBar from '../components/ReplyBar.vue'
 import MessageList from '../components/MessageList.vue'
@@ -95,6 +96,11 @@ async function older() {
 // Replying to a message: the bar above the box, sent with the next message.
 const replying = ref<Message>()
 const box = ref<HTMLElement>()
+
+// Phones: the chat slides in over the list, and swiping right slides it off.
+const chatEl = ref<HTMLElement>()
+const swipe = useSwipeBack(chatEl, '/messages')
+const phoneSized = window.matchMedia('(max-width: 767px)').matches
 function reply(m: Message) {
   replying.value = m
   // Into the message box, and again once whatever menu it came from has
@@ -250,9 +256,9 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
 </script>
 
 <template>
-  <div class="flex h-[calc(100dvh-3rem)] min-h-0 w-full">
+  <div class="relative flex h-[calc(100dvh-3rem)] min-h-0 w-full overflow-hidden">
     <!-- The list of chats -->
-    <aside :class="['flex w-full min-h-0 flex-col border-r border-ink/10 md:w-80 md:shrink-0', id && 'max-md:hidden']" :aria-label="t('chats.chats')">
+    <aside :class="['flex w-full min-h-0 flex-col border-r border-ink/10 md:w-80 md:shrink-0', id && !swipe.revealing.value && 'max-md:invisible']" :inert="id && !swipe.revealing.value ? phoneSized : undefined" :aria-label="t('chats.chats')">
       <div class="flex items-center justify-between gap-2 p-4">
         <template v-if="showClosed">
           <Button variant="ghost" size="sm" square :aria-label="t('chats.backToChats')" :title="t('chats.backToChats')" @click="showClosed = false"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
@@ -290,10 +296,19 @@ const homeBar = computed(() => (keyboardUp.value > 0 ? undefined : { paddingBott
     </aside>
 
     <!-- The open chat -->
-    <section :class="['flex min-h-0 min-w-0 flex-1 flex-col', !id && 'max-md:hidden']" :aria-label="chat ? chatName(chat) : t('chats.chat')">
+    <section
+      ref="chatEl"
+      :class="[
+        'flex min-h-0 min-w-0 flex-1 flex-col',
+        !id && 'max-md:hidden',
+        // On a phone: over the list (which shows underneath while it's swiped).
+        id && 'max-md:absolute max-md:inset-0 max-md:z-10 max-md:bg-background max-md:shadow-xl',
+        id && swipe.slidIn && 'max-md:animate-slide-in-right',
+      ]"
+      :style="swipe.style.value" :aria-label="chat ? chatName(chat) : t('chats.chat')">
       <template v-if="id && chat">
         <header class="flex items-center gap-3 border-b border-ink/10 px-4 py-3">
-          <Button variant="ghost" size="sm" square class="md:hidden" :as="RouterLink" to="/messages" :aria-label="t('chats.back')"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
+          <Button variant="ghost" size="sm" square class="md:hidden" :aria-label="t('chats.back')" @click="swipe.slideOff()"><ArrowLeft class="size-4" aria-hidden="true" /></Button>
           <RouterLink v-if="!chat.isGroup && others(chat)[0]" :to="`/directory/${others(chat)[0].id}`" class="rounded-full focus-visible:outline-2 focus-visible:outline-focus" tabindex="-1" aria-hidden="true">
             <PresenceDot :user-id="others(chat)[0]?.id"><Avatar :user="avatarOf(others(chat)[0])" size="sm" decorative /></PresenceDot>
           </RouterLink>
