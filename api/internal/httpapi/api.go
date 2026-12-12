@@ -350,7 +350,7 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, c *caller) {
 		serverError(w, r, err)
 		return
 	}
-	autoContinue, err := a.st.AutoContinueVoice(r.Context(), c.user.ID)
+	prefs, err := a.st.Preferences(r.Context(), c.user.ID)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -360,7 +360,7 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, c *caller) {
 		// They said "No, don't ask me again" to turning notifications on.
 		"noNotificationPrompt": noPrompt,
 		// Their own choices for how the app works (PUT /api/me/preferences).
-		"preferences":  map[string]any{"autoContinueVoice": autoContinue},
+		"preferences":  prefs,
 		"user":         &self,
 		"organisation": c.org,
 		// What they can do here, from their organisation's settings (Keston

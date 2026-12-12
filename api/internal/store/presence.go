@@ -193,11 +193,23 @@ func (s *Store) NoNotificationPrompt(ctx context.Context, userID string) (bool, 
 	return no, notFound(err)
 }
 
-// AutoContinueVoice: voice messages one after another play on by themselves.
-func (s *Store) AutoContinueVoice(ctx context.Context, userID string) (bool, error) {
-	var on bool
-	err := s.DB.QueryRow(ctx, `SELECT auto_continue_voice FROM users WHERE id = $1`, userID).Scan(&on)
-	return on, notFound(err)
+// Preferences: someone's own choices for how the app works (Settings, and
+// the double-tap reaction).
+type Preferences struct {
+	AutoContinueVoice bool   `json:"autoContinueVoice"`
+	DoubleTapReaction string `json:"doubleTapReaction"`
+}
+
+func (s *Store) Preferences(ctx context.Context, userID string) (Preferences, error) {
+	var p Preferences
+	err := s.DB.QueryRow(ctx, `SELECT auto_continue_voice, double_tap_reaction FROM users WHERE id = $1`, userID).
+		Scan(&p.AutoContinueVoice, &p.DoubleTapReaction)
+	return p, notFound(err)
+}
+
+func (s *Store) SetDoubleTapReaction(ctx context.Context, userID, emoji string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE users SET double_tap_reaction = $2 WHERE id = $1`, userID, emoji)
+	return err
 }
 
 func (s *Store) SetAutoContinueVoice(ctx context.Context, userID string, on bool) error {

@@ -56,6 +56,8 @@ export interface Organisation {
 export interface Preferences {
   /** Voice messages one after another play on by themselves. */
   autoContinueVoice: boolean
+  /** Double-tapping a message reacts with this. */
+  doubleTapReaction: string
 }
 
 export interface Me {

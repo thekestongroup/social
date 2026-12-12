@@ -1,6 +1,7 @@
 // The reaction picker's quick row: the emoji you react with most (padded
 // with common ones), or your organisation's set list if it limits reactions.
 import { computed, ref } from 'vue'
+import { useNotifications } from '@thekestongroup/ui'
 import { api } from './api'
 import { me } from './session'
 
@@ -43,4 +44,22 @@ export function used(emoji: string) {
 export function firstEmoji(text: string) {
   const first = [...new Intl.Segmenter().segment(text.trim())][0]?.segment
   return first && /\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]️?⃣/u.test(first) ? first : undefined
+}
+
+// ── Double-tap a message to react ───────────────────────────────────────
+/** What double-tapping a message reacts with (❤️ unless they've chosen). */
+export const doubleTapReaction = computed(() => me.value?.preferences?.doubleTapReaction || '❤️')
+/** Makes an emoji the double-tap reaction (holding it in the message menu). */
+export async function setDoubleTapReaction(emoji: string, done: { saved: string; failed: string }) {
+  const { notify } = useNotifications()
+  if (!me.value) return
+  const was = me.value.preferences
+  me.value.preferences = { autoContinueVoice: true, ...was, doubleTapReaction: emoji }
+  try {
+    me.value.preferences = await api.setPreferences({ doubleTapReaction: emoji })
+    notify({ type: 'success', title: done.saved })
+  } catch (e) {
+    me.value.preferences = was
+    notify({ type: 'error', title: done.failed, description: e instanceof Error ? e.message : String(e) })
+  }
 }

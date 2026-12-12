@@ -10,7 +10,7 @@ import { avatarOf, me } from '../lib/session'
 import Attachments from './Attachments.vue'
 import MessageSheet from './MessageSheet.vue'
 import ReactionPicker from './ReactionPicker.vue'
-import { limitedTo, loadFavourites, quickReactions, used } from '../lib/reactions'
+import { doubleTapReaction, limitedTo, loadFavourites, quickReactions, used } from '../lib/reactions'
 import { frequentEmoji, noteEmoji } from '../lib/emoji'
 import Reactions from './Reactions.vue'
 import { displayName } from '../lib/nicknames'
@@ -66,9 +66,31 @@ function holdStart(m: Message, e: PointerEvent) {
     timer: setTimeout(() => {
       hold = undefined
       navigator.vibrate?.(10)
+      // The finger's still down as the drawer opens under it: nothing's
+      // selected (the phone would start selecting the text it's on).
+      window.getSelection()?.removeAllRanges()
       sheetFor.value = m
     }, 450),
   }
+}
+// Double-tap a message (a phone): react with your double-tap reaction (set
+// by holding an emoji in the drawer). Already reacted with it: nothing.
+let lastTap: { id: string; at: number; x: number; y: number } | undefined
+function tapped(m: Message, e: PointerEvent) {
+  if (e.pointerType !== 'touch' || m.deleted || editing.value === m.id) return
+  // Not on its links, buttons, players and pictures.
+  if ((e.target as HTMLElement).closest('a, button, input, textarea, audio, video, img, [role="button"], [role="slider"]')) return
+  const now = e.timeStamp
+  if (lastTap && lastTap.id === m.id && now - lastTap.at < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+    lastTap = undefined
+    const emoji = doubleTapReaction.value
+    if (limitedTo.value && !limitedTo.value.includes(emoji)) return
+    if (m.reactions?.some((r) => r.emoji === emoji && r.mine)) return
+    navigator.vibrate?.(10)
+    quickReact(m, emoji)
+    return
+  }
+  lastTap = { id: m.id, at: now, x: e.clientX, y: e.clientY }
 }
 function holdMove(e: PointerEvent) {
   if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) holdEnd()
@@ -343,14 +365,15 @@ function startsGroup(i: number) {
         // fades out again, so it's easy to spot.
         glow === m.id && 'transition-[background-color,box-shadow] duration-500 ease-out',
         menuOpen && menuFor?.id === m.id && 'pointer-fine:bg-hover',
-        'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
+        // touch-manipulation: a double tap reacts, not zooms.
+        'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] touch-manipulation',
         sheetFor?.id === m.id && 'bg-hover',
         startsGroup(i) ? 'mt-3 pt-1.5 pb-1' : 'py-0.5',
         lit === m.id && 'bg-focus/15 ring-2 ring-focus ring-inset',
       ]"
       @pointerdown="holdStart(m, $event)"
       @pointermove="holdMove"
-      @pointerup="holdEnd"
+      @pointerup="(e: PointerEvent) => (holdEnd(), tapped(m, e))"
       @pointercancel="holdEnd"
       @contextmenu="(e: MouseEvent) => (e as PointerEvent).pointerType === 'touch' && e.preventDefault()"
     >
