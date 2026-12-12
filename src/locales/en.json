@@ -340,6 +340,12 @@
     "theirName": "Their name: {name}"
   },
   "shorts": {
+    "break": {
+      "title": "You've been on here a while",
+      "body": "Go on, take a break. Stretch, get a drink, look out of a window. The videos will still be here.",
+      "wait": "You can carry on in {n} second | You can carry on in {n} seconds",
+      "keepWatching": "Keep watching"
+    },
     "post": "Post a Short",
     "none": "No Shorts yet",
     "like": "Like ({n})",
