@@ -2,7 +2,7 @@
 // Someone's profile: who they are, following them, messaging them, and
 // their posts.
 import { MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
-import { AsyncState, Avatar, Button, Card, Input, Slideover, Tabs, useNotifications, EmojiText } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Button, Input, Slideover, Tabs, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PostFeed from '../components/PostFeed.vue'
@@ -79,45 +79,47 @@ async function message() {
   <div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
     <AsyncState :loading="loading" :error="error" retryable @retry="load">
       <template v-if="person">
-        <Card padding="md">
-          <div class="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
-            <PresenceDot :user-id="isMe ? undefined : person.user.id"><Avatar :user="avatarOf(person.user)" size="xl" decorative /></PresenceDot>
-            <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <h1 tabindex="-1" class="text-2xl font-bold outline-none"><EmojiText :text="displayName(person.user) ?? ''" :jumbo="false" /></h1>
-              <p v-if="person.user.handle || nickname" class="text-sm text-ink/65">
-                <template v-if="person.user.handle">@{{ person.user.handle }}</template>
-                <template v-if="person.user.handle && nickname"> · </template>
-                <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
-              </p>
-              <p class="text-sm text-ink/65">
-                {{ person.user.personal ? t('people.personal') : person.user.organisation }}
-                <template v-if="person.user.email"> · {{ person.user.email }}</template>
-              </p>
-              <PresenceText v-if="!isMe" :user-id="person.user.id" class="text-sm text-ink/65" />
-              <p class="text-sm">
-                <i18n-t keypath="profile.followers" :plural="person.follows.followers" scope="global">
-                  <template #n><span class="font-bold">{{ count(person.follows.followers) }}</span></template>
-                </i18n-t>
-                ·
-                <i18n-t keypath="profile.following" scope="global">
-                  <template #n><span class="font-bold">{{ count(person.follows.following) }}</span></template>
-                </i18n-t>
-              </p>
-            </div>
-            <div v-if="!isMe" class="flex gap-2">
-              <Button :variant="person.follows.followed ? 'basic' : 'primary'" @click="follow">
-                <component :is="person.follows.followed ? UserCheck : UserPlus" class="size-4" aria-hidden="true" />
-                {{ person.follows.followed ? t('profile.isFollowing') : t('profile.follow') }}
-              </Button>
-              <Button v-if="person.canMessage" @click="message"><MessageCircle class="size-4" aria-hidden="true" /> {{ t('profile.message') }}</Button>
-              <Button variant="ghost" square :aria-label="nickname ? t('profile.changeNickname') : t('profile.setNickname')" @click="startNaming">
-                <Pencil class="size-4" aria-hidden="true" />
-              </Button>
-            </div>
+        <!-- Straight on the page (no card), left-aligned: their picture, then
+             their name with their @handle, organisation and so on beneath. -->
+        <div class="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+          <PresenceDot :user-id="isMe ? undefined : person.user.id"><Avatar :user="avatarOf(person.user)" size="xl" decorative /></PresenceDot>
+          <div class="flex min-w-0 flex-1 flex-col gap-1">
+            <h1 tabindex="-1" class="text-2xl font-bold outline-none"><EmojiText :text="displayName(person.user) ?? ''" :jumbo="false" /></h1>
+            <p v-if="person.user.handle || nickname" class="text-sm text-ink/65">
+              <template v-if="person.user.handle">@{{ person.user.handle }}</template>
+              <template v-if="person.user.handle && nickname"> · </template>
+              <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
+            </p>
+            <p class="text-sm text-ink/65">
+              {{ person.user.personal ? t('people.personal') : person.user.organisation }}
+              <template v-if="person.user.email"> · {{ person.user.email }}</template>
+            </p>
+            <PresenceText v-if="!isMe" :user-id="person.user.id" class="text-sm text-ink/65" />
+            <p class="text-sm">
+              <i18n-t keypath="profile.followers" :plural="person.follows.followers" scope="global">
+                <template #n><span class="font-bold">{{ count(person.follows.followers) }}</span></template>
+              </i18n-t>
+              ·
+              <i18n-t keypath="profile.following" scope="global">
+                <template #n><span class="font-bold">{{ count(person.follows.following) }}</span></template>
+              </i18n-t>
+            </p>
           </div>
-        </Card>
+          <div v-if="!isMe" class="flex gap-2">
+            <Button :variant="person.follows.followed ? 'basic' : 'primary'" @click="follow">
+              <component :is="person.follows.followed ? UserCheck : UserPlus" class="size-4" aria-hidden="true" />
+              {{ person.follows.followed ? t('profile.isFollowing') : t('profile.follow') }}
+            </Button>
+            <Button v-if="person.canMessage" @click="message"><MessageCircle class="size-4" aria-hidden="true" /> {{ t('profile.message') }}</Button>
+            <Button variant="ghost" square :aria-label="nickname ? t('profile.changeNickname') : t('profile.setNickname')" @click="startNaming">
+              <Pencil class="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
         <Tabs
           v-model="tab"
+          block
+          bleed
           :label="t('profile.theirPosts')"
           :tabs="[
             { value: 'post', label: t('profile.posts') },
