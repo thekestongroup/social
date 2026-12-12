@@ -585,7 +585,9 @@
   "presence": {
     "online": "Online",
     "away": "Away",
-    "lastSeen": "Last seen {time}"
+    "offline": "Offline",
+    "lastSeen": "Last seen {time}",
+    "showLabel": "{name}: when they were last on"
   },
   "receipts": {
     "sent": "Sent",

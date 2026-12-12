@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Someone's profile: who they are, following them, messaging them, and
 // their posts.
-import { MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
-import { AsyncState, Avatar, Button, Input, Slideover, Tabs, useNotifications, EmojiText } from '@thekestongroup/ui'
+import { Mail, MessageCircle, Pencil, UserCheck, UserPlus } from '@lucide/vue'
+import { AsyncState, Avatar, Button, Input, Popover, Slideover, Tabs, useNotifications, EmojiText } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PostFeed from '../components/PostFeed.vue'
@@ -93,29 +93,37 @@ const stats = computed(() => {
              the left, beside it their name, "@handle · organisation" and their
              counts; the buttons along the bottom. -->
         <div class="flex flex-col gap-4">
-          <div class="flex items-start gap-4">
-            <PresenceDot :user-id="isMe ? undefined : person.user.id"><Avatar :user="avatarOf(person.user)" size="xl" decorative /></PresenceDot>
-            <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <h1 tabindex="-1" class="text-2xl font-bold break-words outline-none"><EmojiText :text="displayName(person.user) ?? ''" :jumbo="false" /></h1>
+          <!-- The picture is as tall as what's beside it. Its dot says if
+               they're on; tap it for when they were last on. -->
+          <div class="flex items-center gap-4">
+            <Popover v-if="!isMe" :ui="{ content: 'px-3 py-2 text-sm' }">
+              <button type="button" class="shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-focus" :aria-label="t('presence.showLabel', { name: displayName(person.user) ?? '' })">
+                <PresenceDot :user-id="person.user.id" offline large><Avatar :user="avatarOf(person.user)" size="xl" class="size-24 text-3xl" decorative /></PresenceDot>
+              </button>
+              <template #content><PresenceText :user-id="person.user.id" /></template>
+            </Popover>
+            <Avatar v-else :user="avatarOf(person.user)" size="xl" class="size-24 text-3xl" decorative />
+            <div class="flex min-w-0 flex-1 flex-col">
+              <h1 tabindex="-1" class="text-xl font-bold break-words outline-none"><EmojiText :text="displayName(person.user) ?? ''" :jumbo="false" /></h1>
               <p class="text-sm break-words text-ink/65">
                 <template v-if="person.user.handle">@{{ person.user.handle }} · </template>
                 {{ person.user.personal ? t('people.personal') : person.user.organisation }}
               </p>
               <!-- Each count over its name. -->
-              <dl class="my-1 flex gap-6">
+              <dl class="mt-2 flex gap-5">
                 <div v-for="stat in stats" :key="stat.key" class="flex flex-col-reverse">
-                  <dt class="text-sm text-ink/65">{{ stat.label }}</dt>
-                  <dd class="text-lg font-bold">{{ count(stat.n) }}</dd>
+                  <dt class="text-xs text-ink/65">{{ stat.label }}</dt>
+                  <dd class="font-bold">{{ count(stat.n) }}</dd>
                 </div>
               </dl>
-              <p v-if="nickname || person.user.email" class="text-sm break-words text-ink/65">
-                <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
-                <template v-if="nickname && person.user.email"> · </template>
-                <template v-if="person.user.email">{{ person.user.email }}</template>
-              </p>
-              <PresenceText v-if="!isMe" :user-id="person.user.id" class="text-sm text-ink/65" />
             </div>
           </div>
+          <p v-if="nickname || person.user.email" class="flex items-center gap-1.5 text-sm break-all text-ink/65">
+            <Mail v-if="person.user.email" class="size-4 shrink-0" aria-hidden="true" />
+            <template v-if="person.user.email">{{ person.user.email }}</template>
+            <template v-if="nickname && person.user.email"> · </template>
+            <template v-if="nickname">{{ t('profile.theirName', { name: person.user.name }) }}</template>
+          </p>
           <div v-if="!isMe" class="flex gap-2">
             <Button :variant="person.follows.followed ? 'basic' : 'primary'" class="flex-1 sm:flex-none" @click="follow">
               <component :is="person.follows.followed ? UserCheck : UserPlus" class="size-4" aria-hidden="true" />
