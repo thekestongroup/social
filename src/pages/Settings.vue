@@ -8,7 +8,7 @@
 // - Your account: your name, username and picture are your Keston account's,
 //   the same in every Keston app, so they're changed in Keston ID.
 import { ExternalLink } from '@lucide/vue'
-import { AsyncState, Avatar, Button, Card, EmojiText, PageHeader, Select, SettingsRow, Switch, useNotifications } from '@thekestongroup/ui'
+import { AsyncState, Avatar, Button, Card, EmojiText, PageHeader, Select, SettingsRow, Switch, ThemeSwitcher, useNotifications } from '@thekestongroup/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -143,6 +143,10 @@ async function setAutoContinue(on: boolean) {
 <template>
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
     <PageHeader :title="t('titles.settings')" :description="t('settings.description')" />
+
+    <Card :title="t('settings.appearance')" :description="t('settings.appearanceDescription')">
+      <ThemeSwitcher appearance="segmented" show-palettes hide-label />
+    </Card>
 
     <Card :title="t('settings.privacy')" :description="personal ? undefined : t('settings.organisationDecides', { organisation: me?.organisation.name ?? '' })">
       <AsyncState :loading="loading" :error="error" retryable @retry="load">

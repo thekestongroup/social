@@ -57,7 +57,7 @@ export function watchStatusBar(afterNavigate: (fn: () => void) => void) {
     clearTimeout(later)
     later = setTimeout(followPage, 400)
   }
-  new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] })
+  new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-color-theme', 'class', 'style'] })
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', update)
   afterNavigate(() => setTimeout(update, 50))
 }

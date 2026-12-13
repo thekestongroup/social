@@ -624,6 +624,8 @@
       "no_oneDescription": "No one can mention you."
     },
     "description": "How Keston Social works for you.",
+    "appearance": "Appearance",
+    "appearanceDescription": "Choose light or dark mode and a colour theme. Shared across every Keston app.",
     "account": "Your account",
     "accountDescription": "Your name, username and profile picture are your Keston account's, the same in every Keston app.",
     "manageAccount": "Manage your Keston account",
