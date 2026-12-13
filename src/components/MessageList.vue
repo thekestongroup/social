@@ -192,11 +192,20 @@ function scrolled() {
   if (el) atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < Math.max(150, el.clientHeight / 5)
 }
 let grows: ResizeObserver | undefined
+let scrollRaf = 0
 watch(list, (el) => {
   grows?.disconnect()
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
   if (!el || typeof ResizeObserver === 'undefined') return
   grows = new ResizeObserver(() => {
-    if (atBottom) el.scrollTop = el.scrollHeight
+    if (!atBottom || scrollRaf) return
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0
+      if (atBottom && list.value) list.value.scrollTop = list.value.scrollHeight
+    })
   })
   grows.observe(el)
   watchAll()
@@ -207,7 +216,10 @@ function watchAll() {
   if (el && grows) for (const child of el.children) grows.observe(child)
 }
 watch(() => props.messages.length, () => void nextTick(watchAll))
-onBeforeUnmount(() => grows?.disconnect())
+onBeforeUnmount(() => {
+  grows?.disconnect()
+  if (scrollRaf) cancelAnimationFrame(scrollRaf)
+})
 function toBottom(force = false) {
   void nextTick(() => {
     if (list.value && (force || atBottom)) list.value.scrollTop = list.value.scrollHeight
