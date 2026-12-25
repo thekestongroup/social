@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +19,9 @@ type Config struct {
 	IDInternalURL string
 	// Postgres.
 	DatabaseURL string
+	// How many database connections one copy may open (serve keeps one of them
+	// for live updates).
+	DatabaseMaxConns int
 	// Where uploads go: "azure://<account>/<container>", or a folder.
 	Media string
 	// Social's client ID and secret in Keston ID (like a Discord app's). The
@@ -62,6 +66,10 @@ func Load() (*Config, error) {
 		VAPIDPrivate:  os.Getenv("KESTON_SOCIAL_VAPID_PRIVATE_KEY"),
 		VAPIDSubject:  env("KESTON_SOCIAL_VAPID_SUBJECT", "https://social.keston.co"),
 	}
+	var err error
+	if c.DatabaseMaxConns, err = maxConns("KESTON_SOCIAL_DATABASE_MAX_CONNS", 2); err != nil {
+		return nil, err
+	}
 	if c.IDInternalURL == "" {
 		c.IDInternalURL = c.IDURL
 	}
@@ -89,4 +97,17 @@ func env(name, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// maxConns reads how many database connections one copy may open. Blank: 10.
+func maxConns(name string, least int) (int, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return 10, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < least || n > 100 {
+		return 0, fmt.Errorf("%s must be a whole number from %d to 100", name, least)
+	}
+	return n, nil
 }
